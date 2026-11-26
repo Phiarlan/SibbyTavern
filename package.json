@@ -106,7 +106,8 @@
         },
         "node-fetch": {
             "whatwg-url": "^14.0.0"
-        }
+        },
+        "qs": "6.17.1"
     },
     "name": "sillytavern",
     "type": "module",
