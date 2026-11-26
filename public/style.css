@@ -5931,6 +5931,7 @@ body:not(.movingUI) .drawer-content.maximized {
     height: auto;
     max-height: 90vh !important;
     align-items: start;
+    z-index: 200 !important;
 }
 
 /*why were we force hiding the close button again..?*/
@@ -5984,6 +5985,7 @@ body:not(.movingUI) .drawer-content.maximized {
 #groupMemberListPopout {
     padding: 0;
     height: 50%;
+    z-index: 35 !important;
 }
 
 #groupMemberListPopout #currentGroupMembers {
@@ -5997,7 +5999,6 @@ body:not(.movingUI) .drawer-content.maximized {
     padding-top: 20px;
 
 }
-
 
 
 .timestamp {
