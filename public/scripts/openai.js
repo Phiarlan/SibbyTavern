@@ -263,6 +263,8 @@ export const tool_reasoning_modes = {
 const interleaved_reasoning_providers = [
     chat_completion_sources.OPENROUTER,
     chat_completion_sources.CUSTOM,
+    chat_completion_sources.DEEPSEEK,
+    chat_completion_sources.ZAI,
 ];
 
 export const ZAI_ENDPOINT = {
