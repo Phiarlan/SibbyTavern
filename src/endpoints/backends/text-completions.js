@@ -149,6 +149,23 @@ router.post('/status', async function (request, response) {
                 url += '/info';
                 break;
         }
+        
+        // A bare /v1/models call returns only the 50 most trending models (or
+        // the user's pinned models). When the client sends search parameters,
+        // forward them so the model browser queries the whole catalogue.
+        // https://featherless.ai/docs/api-reference-models
+        if (apiType === TEXTGEN_TYPES.FEATHERLESS) {
+            const query = request.body.featherless_query;
+            if (query) {
+                const params = new URLSearchParams();
+                if (query.q) params.set('q', String(query.q));
+                if (query.page) params.set('page', String(query.page));
+                params.set('per_page', String(query.per_page ?? 1000));
+                // Plan-aware: only list models the current plan can actually run.
+                params.set('available_on_current_plan', 'true');
+                url += `?${params.toString()}`;
+            }
+        }
 
         const modelsReply = await fetch(url, args);
         const isPossiblyLmStudio = modelsReply.headers.get('x-powered-by') === 'Express';

@@ -1,13 +1,13 @@
 import { DOMPurify } from '../lib.js';
 import { isMobile } from './RossAscends-mods.js';
 import { amount_gen, eventSource, event_types, getRequestHeaders, max_context, online_status, setGenerationParamsFromPreset } from '../script.js';
-import { textgenerationwebui_settings as textgen_settings, textgen_types } from './textgen-settings.js';
+import { getTextGenServer, textgenerationwebui_settings as textgen_settings, textgen_types } from './textgen-settings.js';
 import { tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 import { POPUP_TYPE, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { localizePagination, PAGINATION_TEMPLATE, textValueMatcher } from './utils.js';
+import { localizePagination, PAGINATION_TEMPLATE, textValueMatcher, debounce } from './utils.js';
 
 let mancerModels = [];
 let togetherModels = [];
@@ -765,6 +765,54 @@ export async function loadAphroditeModels(data) {
 }
 
 let featherlessCurrentPage = 1;
+let featherlessSearchQuery = '';
+let featherlessDefaultModels = null;
+let featherlessLoadToken = 0;
+
+/**
+ * Fetches Featherless models via the Text Completion status endpoint.
+ * A bare call returns the 50 most trending models (or the user's pinned
+ * models). Passing a query searches the whole catalogue server-side.
+ * Goes through the ST backend (unlike fetchFeatherlessStats/New, which
+ * hit api.featherless.ai directly) so the API key stays server-side and
+ * the plan-aware filter can authenticate.
+ * @param {string} query Search query; empty string for the default list
+ * @returns {Promise<object[]|null>} Model list, or null if superseded/failed
+ */
+export async function fetchFeatherlessModels(query = '') {
+    const token = ++featherlessLoadToken;
+    const endpoint = getTextGenServer();
+    if (!endpoint) return null;
+    try {
+        const response = await fetch('/api/backends/text-completions/status', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({
+                api_server: endpoint,
+                api_type: textgen_settings.type,
+                featherless_query: query ? { q: query, per_page: 1000 } : undefined,
+            }),
+        });
+        if (token !== featherlessLoadToken) return null; // superseded by a newer search
+        if (!response.ok) return null;
+        const data = await response.json();
+        return Array.isArray(data?.data) ? data.data : [];
+    } catch (error) {
+        console.error('Featherless model fetch failed:', error);
+        return null;
+    }
+}
+
+/**
+ * Clears stale search state before a reconnect renders the default list.
+ * Programmatic .val() fires no 'input' event, so this cannot re-trigger
+ * the search handler.
+ */
+export function resetFeatherlessSearchState() {
+    featherlessSearchQuery = '';
+    $('#featherless_model_search_bar').val('');
+}
+
 export async function loadFeatherlessModels(data) {
     const searchBar = document.getElementById('featherless_model_search_bar');
     const modelCardBlock = document.getElementById('featherless_model_card_block');
@@ -774,20 +822,29 @@ export async function loadFeatherlessModels(data) {
     const categoriesSelect = document.getElementById('featherless_category_selection');
     const storageKey = 'FeatherlessModels_PerPage';
 
-    // Store the original models data for search and filtering
-    let originalModels = [];
-
     if (!Array.isArray(data)) {
         console.error('Invalid Featherless models data', data);
         return;
     }
 
-    originalModels = data;  // Store the original data for search
-    featherlessModels = data;
+    // Cache the default (non-search) list so clearing the search bar can restore it.
+    // Cached BEFORE the stub prepend so stubs don't accumulate across renders.
+    if (!featherlessSearchQuery) {
+        featherlessDefaultModels = data;
+    }
 
-    if (!data.find(x => x.id === textgen_settings.featherless_model)) {
+    // Preserve a saved model that isn't in the fetched list (e.g. a non-trending
+    // model while the default view shows trending/pinned models). Prepend a stub
+    // so it stays selectable instead of being silently reset to the first entry.
+    if (textgen_settings.featherless_model && !data.find(x => x.id === textgen_settings.featherless_model)) {
+        data = [{ id: textgen_settings.featherless_model }, ...data];
+    } else if (!textgen_settings.featherless_model) {
         textgen_settings.featherless_model = data[0]?.id || '';
     }
+
+    // Store the original models data for search and filtering
+    const originalModels = data;
+    featherlessModels = data;
 
     // Populate class select options with unique classes
     populateClassSelection(data);
@@ -840,7 +897,7 @@ export async function loadFeatherlessModels(data) {
 
                     const dateAddedDiv = document.createElement('div');
                     dateAddedDiv.classList.add('model-date-added');
-                    dateAddedDiv.textContent = t`Added On` + `: ${new Date(model.created * 1000).toLocaleDateString()}`;
+                    dateAddedDiv.textContent = t`Added On` + `: ${model.created ? new Date(model.created * 1000).toLocaleDateString() : '—'}`;
 
                     detailsContainer.appendChild(modelClassDiv);
                     detailsContainer.appendChild(contextLengthDiv);
@@ -874,33 +931,50 @@ export async function loadFeatherlessModels(data) {
         });
     }
 
-    // Unset previously added listeners
+    // Unset previously added listeners (jQuery-bound so .off() actually removes them)
     $(searchBar).off('input');
     $(sortOrderSelect).off('change');
     $(classSelect).off('change');
     $(categoriesSelect).off('change');
 
-    // Add event listener for input on the search bar
-    searchBar.addEventListener('input', function () {
+    // Search bar: >= 2 chars triggers a debounced server-side catalogue search
+    // (re-fetch + re-render); shorter input client-filters the current list,
+    // restoring the default trending/pinned list once cleared.
+    $(searchBar).on('input', debounce(async function () {
+        const query = searchBar.value.trim();
+        if (query.length >= 2) {
+            featherlessSearchQuery = query;
+            const models = await fetchFeatherlessModels(query);
+            if (models) {
+                loadFeatherlessModels(models);
+            }
+        } else {
+            featherlessSearchQuery = '';
+            if (featherlessDefaultModels) {
+                loadFeatherlessModels(featherlessDefaultModels);
+            } else {
+                applyFiltersAndSort();
+            }
+        }
+    }, 300));
+
+    $(sortOrderSelect).on('change', function () {
         applyFiltersAndSort();
     });
 
-    // Add event listener for the sort order select
-    sortOrderSelect.addEventListener('change', function () {
+    $(classSelect).on('change', function () {
         applyFiltersAndSort();
     });
 
-    // Add event listener for the class select
-    classSelect.addEventListener('change', function () {
-        applyFiltersAndSort();
-    });
-
-    categoriesSelect.addEventListener('change', function () {
+    $(categoriesSelect).on('change', function () {
         applyFiltersAndSort();
     });
 
     // Function to populate class selection dropdown
     function populateClassSelection(models) {
+        // Clear out stale options from a previous load, keeping the default "All Classes"
+        // (the original never cleared, so options duplicated on every re-render)
+        $(classSelect).find('option:not([value=""])').remove();
         const uniqueClasses = [...new Set(models.map(model => model.model_class).filter(Boolean))];  // Get unique class names
         uniqueClasses.sort((a, b) => a.localeCompare(b));
         uniqueClasses.forEach(className => {
@@ -923,34 +997,23 @@ export async function loadFeatherlessModels(data) {
         const selectedSortOrder = sortOrderSelect.value;
         const selectedClass = classSelect.value;
         const selectedCategory = categoriesSelect.value;
-        let featherlessTop = [];
-        let featherlessNew = [];
 
+        // Top/New use their own lists as the base set instead of intersecting
+        // with the default (trending/pinned) list, which produced near-empty
+        // results. Merge metadata in from the default list where available.
+        let baseModels = originalModels;
         if (selectedCategory === 'Top') {
-            featherlessTop = await fetchFeatherlessStats();
+            const top = await fetchFeatherlessStats();
+            baseModels = top.map(stat => originalModels.find(m => m.id === stat.id) ?? stat);
+        } else if (selectedCategory === 'New') {
+            const fresh = await fetchFeatherlessNew();
+            baseModels = fresh.map(stat => originalModels.find(m => m.id === stat.id) ?? stat);
         }
-        const featherlessIds = featherlessTop.map(stat => stat.id);
 
-        if (selectedCategory === 'New') {
-            featherlessNew = await fetchFeatherlessNew();
-        }
-        const featherlessNewIds = featherlessNew.map(stat => stat.id);
-
-        let filteredModels = originalModels.filter(model => {
+        let filteredModels = baseModels.filter(model => {
             const matchesSearch = model.id.toLowerCase().includes(searchQuery);
             const matchesClass = selectedClass ? model.model_class === selectedClass : true;
-            const matchesTop = featherlessIds.includes(model.id);
-            const matchesNew = featherlessNewIds.includes(model.id);
-
-            if (selectedCategory === 'All') {
-                return matchesSearch && matchesClass;
-            } else if (selectedCategory === 'Top') {
-                return matchesSearch && matchesClass && matchesTop;
-            } else if (selectedCategory === 'New') {
-                return matchesSearch && matchesClass && matchesNew;
-            } else {
-                return matchesSearch && matchesClass;
-            }
+            return matchesSearch && matchesClass;
         });
 
         if (selectedSortOrder === 'asc') {
