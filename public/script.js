@@ -72,6 +72,7 @@ import {
     getGroupBlock,
     getGroupCharacterCardsLazy,
     getGroupDepthPrompts,
+    invalidateAvatarIndex,
 } from './scripts/group-chats.js';
 
 import {
@@ -1315,6 +1316,8 @@ export async function getCharacters() {
 
             characters[i].chat = String(characters[i].chat);
         }
+
+        invalidateAvatarIndex();
 
         if (previousAvatar) {
             const newCharacterId = characters.findIndex(x => x.avatar === previousAvatar);

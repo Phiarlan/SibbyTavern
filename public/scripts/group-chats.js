@@ -119,6 +119,45 @@ let fav_grp_checked = false;
 let openGroupId = null;
 let newGroupMembers = [];
 
+const avatarIndexMap = new Map();
+let avatarIndexStale = true;
+
+export function invalidateAvatarIndex() {
+    avatarIndexStale = true;
+}
+
+function rebuildAvatarIndexMap() {
+    avatarIndexMap.clear();
+    for (let i = 0; i < characters.length; i++) {
+        // first occurrence wins — preserves findIndex/find semantics
+        // (matters for degenerate duplicate avatars like 'none')
+        if (!avatarIndexMap.has(characters[i].avatar)) {
+            avatarIndexMap.set(characters[i].avatar, i);
+        }
+    }
+    avatarIndexStale = false;
+}
+
+function getCharacterIndexByAvatar(avatar) {
+    if (typeof avatar !== 'string') return -1;
+    if (avatarIndexStale || avatarIndexMap.size === 0) {
+        rebuildAvatarIndexMap();
+    }
+    let idx = avatarIndexMap.get(avatar);
+    // Backstop: characters was mutated in place without invalidation.
+    // Rebuild once and retry so a present member is never silently dropped.
+    if (idx !== undefined && (idx >= characters.length || characters[idx]?.avatar !== avatar)) {
+        rebuildAvatarIndexMap();
+        idx = avatarIndexMap.get(avatar);
+    }
+    return idx ?? -1;
+}
+
+function getCharacterByAvatar(avatar) {
+    const idx = getCharacterIndexByAvatar(avatar);
+    return idx !== -1 ? characters[idx] : undefined;
+}
+
 export const group_activation_strategy = {
     NATURAL: 0,
     LIST: 1,
@@ -327,7 +366,7 @@ export async function getGroupChat(groupId, reload = false) {
  */
 export function getGroupMembers(groupId = selected_group) {
     const group = groups.find((x) => x.id === groupId);
-    return group?.members.map(member => characters.find(x => x.avatar === member)) ?? [];
+    return group?.members.map(member => getCharacterByAvatar(member)) ?? [];
 }
 
 /**
@@ -340,7 +379,7 @@ export function getGroupNames() {
     }
     const groupMembers = groups.find(x => x.id == selected_group)?.members;
     return Array.isArray(groupMembers)
-        ? groupMembers.map(x => characters.find(y => y.avatar === x)?.name).filter(x => x)
+        ? groupMembers.map(x => getCharacterByAvatar(x)?.name).filter(x => x)
         : [];
 }
 
@@ -443,7 +482,7 @@ export function getGroupDepthPrompts(groupId, characterId) {
     const depthPrompts = [];
 
     for (const member of group.members) {
-        const index = characters.findIndex(x => x.avatar === member);
+        const index = getCharacterIndexByAvatar(member);
         const character = characters[index];
 
         if (index === -1 || !character) {
@@ -547,7 +586,7 @@ export function getGroupCharacterCardsLazy(groupId, characterId) {
     function collectField(fieldName, getter, preprocess = null) {
         const values = [];
         for (const member of group.members) {
-            const index = characters.findIndex(x => x.avatar === member);
+            const index = getCharacterIndexByAvatar(member);
             const character = characters[index];
             if (index === -1 || !character) continue;
             if (group.disabled_members.includes(member) && characterId !== index && group.generation_mode !== group_generation_mode.APPEND_DISABLED) {
@@ -681,6 +720,7 @@ async function saveGroupChat(groupId, shouldSaveGroup, force = false) {
  * @param {string} newName New character name
  */
 export async function renameGroupMember(oldAvatar, newAvatar, newName) {
+    invalidateAvatarIndex();
     // Scan every group for our renamed character
     for (const group of groups) {
         try {
@@ -880,7 +920,7 @@ function getGroupAvatar(group) {
     const memberAvatars = [];
     if (group && Array.isArray(group.members) && group.members.length) {
         for (const member of group.members) {
-            const charIndex = characters.findIndex(x => x.avatar === member);
+            const charIndex = getCharacterIndexByAvatar(member);
             if (charIndex !== -1 && characters[charIndex].avatar !== 'none') {
                 const avatar = getThumbnailUrl('avatar', characters[charIndex].avatar);
                 memberAvatars.push(avatar);
@@ -1027,7 +1067,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         } else if (activationStrategy === group_activation_strategy.POOLED) {
             activatedMembers = activatePooledOrder(enabledMembers, lastMessage, isUserInput);
         } else if (activationStrategy === group_activation_strategy.MANUAL && !isUserInput) {
-            activatedMembers = shuffle(enabledMembers).slice(0, 1).map(x => characters.findIndex(y => y.avatar === x)).filter(x => x !== -1);
+            activatedMembers = shuffle(enabledMembers).slice(0, 1).map(x => getCharacterIndexByAvatar(x)).filter(x => x !== -1);
         }
 
         if (activatedMembers.length === 0) {
@@ -1115,7 +1155,7 @@ function activateImpersonate(members) {
     const randomIndex = Math.floor(Math.random() * members.length);
     const activatedMembers = [members[randomIndex]];
     const memberIds = activatedMembers
-        .map((x) => characters.findIndex((y) => y.avatar === x))
+        .map((x) => getCharacterIndexByAvatar(x))
         .filter((x) => x !== -1);
     return memberIds;
 }
@@ -1167,7 +1207,7 @@ function activateSwipe(members, { allowSystem = false } = {}) {
     }
 
     const memberIds = activatedNames
-        .map((x) => characters.findIndex((y) => y.avatar === x))
+        .map((x) => getCharacterIndexByAvatar(x))
         .filter((x) => x !== -1);
     return memberIds;
 }
@@ -1182,7 +1222,7 @@ function activateListOrder(members) {
 
     // map to character ids
     const memberIds = activatedMembers
-        .map((x) => characters.findIndex((y) => y.avatar === x))
+        .map((x) => getCharacterIndexByAvatar(x))
         .filter((x) => x !== -1);
     return memberIds;
 }
@@ -1226,7 +1266,7 @@ function activatePooledOrder(members, lastMessage, isUserInput) {
         activatedMember = randomPool[Math.floor(Math.random() * randomPool.length)];
     }
 
-    const memberId = characters.findIndex(y => y.avatar === activatedMember);
+    const memberId = getCharacterIndexByAvatar(activatedMember);
     return memberId !== -1 ? [memberId] : [];
 }
 
@@ -1254,7 +1294,7 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
     if (input && input.length) {
         for (let inputWord of extractAllWords(input)) {
             for (let member of members) {
-                const character = characters.find(x => x.avatar === member);
+                const character = getCharacterByAvatar(member);
 
                 if (!character || character.name === bannedUser) {
                     continue;
@@ -1272,7 +1312,7 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
     // activation by talkativeness (in shuffled order, except banned)
     const shuffledMembers = shuffle([...members]);
     for (let member of shuffledMembers) {
-        const character = characters.find((x) => x.avatar === member);
+        const character = getCharacterByAvatar(member);
 
         if (!character || character.name === bannedUser) {
             continue;
@@ -1296,7 +1336,7 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
     const randomPool = chattyMembers.length > 0 ? chattyMembers : members;
     while (activatedMembers.length === 0 && ++retries <= randomPool.length) {
         const randomIndex = Math.floor(Math.random() * randomPool.length);
-        const character = characters.find((x) => x.avatar === randomPool[randomIndex]);
+        const character = getCharacterByAvatar(randomPool[randomIndex]);
 
         if (!character) {
             continue;
@@ -1310,7 +1350,7 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
 
     // map to character ids
     const memberIds = activatedMembers
-        .map((x) => characters.findIndex((y) => y.avatar === x))
+        .map((x) => getCharacterIndexByAvatar(x))
         .filter((x) => x !== -1);
     return memberIds;
 }
@@ -1385,7 +1425,7 @@ export async function unshallowGroupMembers(groupId) {
         return;
     }
     for (const member of members) {
-        const index = characters.findIndex(x => x.avatar === member);
+        const index = getCharacterIndexByAvatar(member);
         if (index === -1) {
             continue;
         }
