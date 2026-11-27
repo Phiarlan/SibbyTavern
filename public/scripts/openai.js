@@ -269,6 +269,7 @@ const interleaved_reasoning_providers = [
     chat_completion_sources.CUSTOM,
     chat_completion_sources.DEEPSEEK,
     chat_completion_sources.ZAI,
+    chat_completion_sources.MISTRALAI,
 ];
 
 export const ZAI_ENDPOINT = {
@@ -2860,6 +2861,8 @@ function getReasoningEffort(settings = null, model = null) {
         chat_completion_sources.CHUTES,
         chat_completion_sources.DEEPSEEK,
         chat_completion_sources.FIREWORKS,
+        chat_completion_sources.ZAI,
+        chat_completion_sources.MISTRALAI,
         chat_completion_sources.FEATHERLESS,
     ];
 
@@ -2880,6 +2883,58 @@ function getReasoningEffort(settings = null, model = null) {
                 default:
                     return reasoning_effort_types.high;
             }
+        }
+
+        if (settings.chat_completion_source === chat_completion_sources.ZAI) {
+            // GLM-5.3 / 5.3-Flash accept low, high, max. No medium or min.
+            switch (settings.reasoning_effort) {
+                case reasoning_effort_types.auto: return undefined;
+                case reasoning_effort_types.min:
+                case reasoning_effort_types.low: return 'low';
+                case reasoning_effort_types.medium:
+                case reasoning_effort_types.high: return 'high';
+                case reasoning_effort_types.max: return 'max';
+                default: return settings.reasoning_effort;
+            }
+        }
+
+        if (settings.chat_completion_source === chat_completion_sources.MISTRALAI) {
+            // Per-model effort sets: https://docs.mistral.ai/inference/conversations/reasoning
+            if (/^zai-glm-5-3/.test(model)) {
+                switch (settings.reasoning_effort) {
+                    case reasoning_effort_types.auto: return undefined;
+                    case reasoning_effort_types.min:
+                    case reasoning_effort_types.low: return 'low';
+                    case reasoning_effort_types.medium:
+                    case reasoning_effort_types.high: return 'high';
+                    case reasoning_effort_types.max: return 'max';
+                    default: return settings.reasoning_effort;
+                }
+            }
+            if (/^mistral-large/.test(model)) {
+                switch (settings.reasoning_effort) {
+                    case reasoning_effort_types.auto: return undefined; // server default: high
+                    case reasoning_effort_types.min:
+                    case reasoning_effort_types.low: return 'low';
+                    case reasoning_effort_types.medium: return 'medium';
+                    case reasoning_effort_types.high:
+                    case reasoning_effort_types.max: return 'high';
+                    default: return settings.reasoning_effort;
+                }
+            }
+            if (/^mistral-(small|medium)/.test(model)) {
+                // Only high and none are documented for these models.
+                switch (settings.reasoning_effort) {
+                    case reasoning_effort_types.auto: return undefined;
+                    case reasoning_effort_types.min:
+                    case reasoning_effort_types.low: return 'none';
+                    case reasoning_effort_types.medium:
+                    case reasoning_effort_types.high:
+                    case reasoning_effort_types.max: return 'high';
+                    default: return settings.reasoning_effort;
+                }
+            }
+            return undefined; // unknown model: send nothing
         }
 
         if (settings.chat_completion_source === chat_completion_sources.FEATHERLESS) {
@@ -3594,12 +3649,16 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
             state.images.push(...imageUrls.filter(isDataURL));
         }
         if (show_thoughts) {
-            state.reasoning +=
-                data.choices?.filter(x => x?.delta?.reasoning)?.[0]?.delta?.reasoning ??
-                data.choices?.filter(x => x?.delta?.reasoning_content)?.[0]?.delta?.reasoning_content ??
-                data.choices?.filter(x => x?.message?.reasoning)?.[0]?.message?.reasoning ??
-                data.choices?.filter(x => x?.message?.reasoning_content)?.[0]?.message?.reasoning_content ??
-                '';
+            // Thinking chunks may be interleaved with text chunks; capture every
+            // ThinkChunk in the delta, not just the first.
+            const deltaContent = data.choices?.[0]?.delta?.content;
+            if (Array.isArray(deltaContent)) {
+                for (const chunk of deltaContent) {
+                    if (Array.isArray(chunk?.thinking)) {
+                        state.reasoning += chunk.thinking.map(part => part?.text ?? '').filter(Boolean).join('');
+                    }
+                }
+            }
         }
         // Extract thought signatures from OpenRouter streaming.
         const reasoningDetails = [

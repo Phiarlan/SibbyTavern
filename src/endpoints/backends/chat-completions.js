@@ -913,6 +913,10 @@ async function sendMistralAIRequest(request, response) {
             'stop': Array.isArray(request.body.stop) && request.body.stop.length > 0 ? request.body.stop : undefined,
         };
 
+        if (request.body.reasoning_effort) {
+            requestBody['reasoning_effort'] = request.body.reasoning_effort;
+        }
+
         if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
             requestBody['tools'] = request.body.tools;
             requestBody['tool_choice'] = request.body.tool_choice;
@@ -2601,6 +2605,18 @@ router.post('/generate', async function (request, response) {
                     type: request.body.include_reasoning ? 'enabled' : 'disabled',
                 },
             };
+            // GLM-5.3/5.4 family: reasoning is always on; thinking.type "disabled"
+            // fails the request. Map "no reasoning" to enabled + lowest effort.
+            // 5.3: low/high/max (documented). 5.4: low/medium/high/max.
+            const isGlm53 = /^glm-5\.[34]/.test(request.body.model);
+            if (isGlm53) {
+                bodyParams.thinking.type = 'enabled';
+            }
+            if (request.body.reasoning_effort) {
+                bodyParams['reasoning_effort'] = request.body.reasoning_effort;
+            } else if (isGlm53 && !request.body.include_reasoning) {
+                bodyParams['reasoning_effort'] = 'low';
+            }
             if (request.body.json_schema) {
                 setJsonObjectFormat(bodyParams, request.body.messages, request.body.json_schema);
             }

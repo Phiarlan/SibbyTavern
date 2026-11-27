@@ -142,8 +142,17 @@ export function extractReasoningFromData(data, {
                     return data?.responseContent?.parts?.filter(part => part.thought)?.map(part => part.text)?.join('\n\n') ?? '';
                 case chat_completion_sources.CLAUDE:
                     return data?.content?.filter(part => part.type === 'thinking')?.map(part => part.thinking)?.join('\n\n') ?? '';
-                case chat_completion_sources.MISTRALAI:
-                    return data?.choices?.[0]?.message?.content?.[0]?.thinking?.map(part => part.text)?.filter(x => x)?.join('\n\n') ?? '';
+                case chat_completion_sources.MISTRALAI: {
+                    // Thinking chunks may be interleaved with text chunks; capture
+                    // every ThinkChunk, not just the first. Non-array content
+                    // (plain-string mode) has no thinking to extract.
+                    const content = data?.choices?.[0]?.message?.content;
+                    if (!Array.isArray(content)) return '';
+                    return content
+                        .filter(chunk => Array.isArray(chunk?.thinking))
+                        .flatMap(chunk => chunk.thinking.map(part => part?.text ?? '').filter(Boolean))
+                        .join('\n\n');
+                }
                 case chat_completion_sources.AIMLAPI:
                 case chat_completion_sources.POLLINATIONS:
                 case chat_completion_sources.MOONSHOT:
