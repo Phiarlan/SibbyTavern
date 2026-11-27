@@ -1489,7 +1489,12 @@ export async function printMessages() {
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
     }
 
+    // perf: enable content-visibility for the initial render, then remove it
+    // before the final scroll so the bottom anchor and scrollbar use real
+    // heights (no estimate-correction jitter during scrolling).
+    chatElement.addClass('mes-cv');
     await redisplayChat({ startIndex, fade: false });
+    chatElement.removeClass('mes-cv');
 
     scrollChatToBottom({ waitForFrame: true });
     delay(debounce_timeout.short).then(() => scrollOnMediaLoad());
