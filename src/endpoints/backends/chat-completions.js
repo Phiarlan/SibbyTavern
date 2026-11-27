@@ -1824,6 +1824,14 @@ router.post('/status', async function (request, statusResponse) {
             apiUrl = API_FEATHERLESS;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.FEATHERLESS, request.body.secret_id);
             headers = { ...FEATHERLESS_HEADERS };
+            const query = request.body.featherless_query;
+            if (query) {
+                if (query.q) queryParams['q'] = String(query.q);
+                if (query.page) queryParams['page'] = String(query.page);
+                queryParams['per_page'] = String(query.per_page ?? 1000);
+                // Plan-aware: only list models the current plan can actually run.
+                queryParams['available_on_current_plan'] = 'true';
+            }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
             apiUrl = API_NANOGPT;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.NANOGPT, request.body.secret_id);

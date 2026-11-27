@@ -51,6 +51,7 @@ import { getEventSourceStream } from './sse-stream.js';
 import {
     clamp,
     createThumbnail,
+    debounce,
     delay,
     download,
     getAudioDurationFromDataURL,
@@ -2160,6 +2161,8 @@ function saveModelList(data) {
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.FEATHERLESS) {
+        featherlessChatSearchQuery = '';
+        $('#featherless_chat_model_search_bar').val('');
         loadFeatherlessChatModels(model_list);
     }
 
@@ -2421,6 +2424,39 @@ function saveModelList(data) {
 }
 
 let featherlessChatCurrentPage = 1;
+let featherlessChatSearchQuery = '';
+let featherlessChatDefaultModels = null;
+let featherlessChatLoadToken = 0;
+/** @type {Map<string, number>} */
+const featherlessChatContextLengths = new Map();
+
+/**
+ * Fetches Featherless models from the Chat Completion status endpoint.
+ * A bare call returns the 50 most trending models (or the user's pinned
+ * models). Passing a query searches the whole catalogue server-side.
+ * @param {string} query Search query; empty string for the default list
+ * @returns {Promise<object[]|null>} Model list, or null if superseded/failed
+ */
+async function fetchFeatherlessChatModels(query = '') {
+    const token = ++featherlessChatLoadToken;
+    try {
+        const response = await fetch('/api/backends/chat-completions/status', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({
+                chat_completion_source: chat_completion_sources.FEATHERLESS,
+                featherless_query: query ? { q: query, per_page: 1000 } : undefined,
+            }),
+        });
+        if (token !== featherlessChatLoadToken) return null; // superseded by a newer search
+        if (!response.ok) return null;
+        const data = await response.json();
+        return Array.isArray(data?.data) ? data.data : [];
+    } catch (error) {
+        console.error('Featherless model fetch failed:', error);
+        return null;
+    }
+}
 
 /**
  * Commits a Featherless model selection made from the card browser.
@@ -2452,12 +2488,29 @@ function loadFeatherlessChatModels(data) {
         console.error('Invalid Featherless models data', data);
         return;
     }
+    // Cache the default (non-search) list so clearing the search bar can restore it.
+    // Cached BEFORE the stub prepend so stubs don't accumulate across renders.
+    if (!featherlessChatSearchQuery) {
+        featherlessChatDefaultModels = data;
+    }
+    // Cache context lengths so onModelChange can size the context for models
+    // selected from search results, which are not in model_list.
+    for (const model of data) {
+        if (Number.isFinite(model?.context_length) && model.context_length > 0) {
+            featherlessChatContextLengths.set(model.id, model.context_length);
+        }
+    }
 
-    const originalModels = data;
-
-    if (!data.find(x => x.id === oai_settings.featherless_model)) {
+    // Preserve a saved model that isn't in the fetched list (e.g. a non-trending
+    // model while the default view shows trending/pinned models). Prepend a stub
+    // so it stays selectable instead of being silently reset to the first entry.
+    if (oai_settings.featherless_model && !data.find(x => x.id === oai_settings.featherless_model)) {
+        data = [{ id: oai_settings.featherless_model }, ...data];
+    } else if (!oai_settings.featherless_model) {
         oai_settings.featherless_model = data[0]?.id || '';
     }
+
+    const originalModels = data;
 
     // Populate the hidden select that backs the setting and the change handler
     $('#model_featherless_chat_select').empty();
@@ -2517,7 +2570,7 @@ function loadFeatherlessChatModels(data) {
 
                     const dateAddedDiv = document.createElement('div');
                     dateAddedDiv.classList.add('model-date-added');
-                    dateAddedDiv.textContent = t`Added On` + `: ${new Date(model.created * 1000).toLocaleDateString()}`;
+                    dateAddedDiv.textContent = t`Added On` + `: ${model.created ? new Date(model.created * 1000).toLocaleDateString() : '—'}`;
 
                     detailsContainer.appendChild(modelClassDiv);
                     detailsContainer.appendChild(contextLengthDiv);
@@ -2551,28 +2604,42 @@ function loadFeatherlessChatModels(data) {
         });
     }
 
-    // Unset previously added listeners
+    // Unset previously added listeners (jQuery-bound so .off() actually removes them)
     $(searchBar).off('input');
     $(sortOrderSelect).off('change');
     $(classSelect).off('change');
     $(categoriesSelect).off('change');
 
-    // Add event listener for input on the search bar
-    searchBar.addEventListener('input', function () {
+    // Search bar: >= 2 chars triggers a debounced server-side catalogue search
+    // (re-fetch + re-render); shorter input client-filters the current list,
+    // restoring the default trending/pinned list once cleared.
+    $(searchBar).on('input', debounce(async function () {
+        const query = searchBar.value.trim();
+        if (query.length >= 2) {
+            featherlessChatSearchQuery = query;
+            const models = await fetchFeatherlessChatModels(query);
+            if (models) {
+                loadFeatherlessChatModels(models);
+            }
+        } else {
+            featherlessChatSearchQuery = '';
+            if (featherlessChatDefaultModels) {
+                loadFeatherlessChatModels(featherlessChatDefaultModels);
+            } else {
+                applyFiltersAndSort();
+            }
+        }
+    }, 300));
+
+    $(sortOrderSelect).on('change', function () {
         applyFiltersAndSort();
     });
 
-    // Add event listener for the sort order select
-    sortOrderSelect.addEventListener('change', function () {
+    $(classSelect).on('change', function () {
         applyFiltersAndSort();
     });
 
-    // Add event listener for the class select
-    classSelect.addEventListener('change', function () {
-        applyFiltersAndSort();
-    });
-
-    categoriesSelect.addEventListener('change', function () {
+    $(categoriesSelect).on('change', function () {
         applyFiltersAndSort();
     });
 
@@ -2602,34 +2669,22 @@ function loadFeatherlessChatModels(data) {
         const selectedSortOrder = sortOrderSelect.value;
         const selectedClass = classSelect.value;
         const selectedCategory = categoriesSelect.value;
-        let featherlessTop = [];
-        let featherlessNew = [];
-
+        // Top/New use their own lists as the base set instead of intersecting
+        // with the default (trending/pinned) list, which produced near-empty
+        // results. Merge metadata in from the default list where available.
+        let baseModels = originalModels;
         if (selectedCategory === 'Top') {
-            featherlessTop = await fetchFeatherlessStats();
+            const top = await fetchFeatherlessStats();
+            baseModels = top.map(stat => originalModels.find(m => m.id === stat.id) ?? stat);
+        } else if (selectedCategory === 'New') {
+            const fresh = await fetchFeatherlessNew();
+            baseModels = fresh.map(stat => originalModels.find(m => m.id === stat.id) ?? stat);
         }
-        const featherlessIds = featherlessTop.map(stat => stat.id);
 
-        if (selectedCategory === 'New') {
-            featherlessNew = await fetchFeatherlessNew();
-        }
-        const featherlessNewIds = featherlessNew.map(stat => stat.id);
-
-        let filteredModels = originalModels.filter(model => {
+        let filteredModels = baseModels.filter(model => {
             const matchesSearch = model.id.toLowerCase().includes(searchQuery);
             const matchesClass = selectedClass ? model.model_class === selectedClass : true;
-            const matchesTop = featherlessIds.includes(model.id);
-            const matchesNew = featherlessNewIds.includes(model.id);
-
-            if (selectedCategory === 'All') {
-                return matchesSearch && matchesClass;
-            } else if (selectedCategory === 'Top') {
-                return matchesSearch && matchesClass && matchesTop;
-            } else if (selectedCategory === 'New') {
-                return matchesSearch && matchesClass && matchesNew;
-            } else {
-                return matchesSearch && matchesClass;
-            }
+            return matchesSearch && matchesClass;
         });
 
         if (selectedSortOrder === 'asc') {
@@ -6046,8 +6101,9 @@ async function onModelChange() {
             $('#openai_max_context').attr('max', unlocked_max);
         } else {
             const model = model_list.find(m => m.id == oai_settings.featherless_model);
-            if (model?.context_length) {
-                $('#openai_max_context').attr('max', model.context_length);
+            const contextLength = model?.context_length ?? featherlessChatContextLengths.get(oai_settings.featherless_model);
+            if (contextLength) {
+                $('#openai_max_context').attr('max', contextLength);
             } else {
                 $('#openai_max_context').attr('max', max_128k);
             }
