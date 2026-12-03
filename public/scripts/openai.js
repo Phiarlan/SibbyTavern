@@ -952,7 +952,7 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
         ? getEffectiveToolReasoningMode()
         : tool_reasoning_modes.DISABLED;
     const includeToolReasoning = toolReasoningMode !== tool_reasoning_modes.DISABLED;
-    const lastUserIdx = messages.findLastIndex(x => x.role === 'user');
+    const lastUserIdx = messages.findLastIndex(x => x.role === 'user' && !x.injected);
 
     // Insert chat messages as long as there is budget available
     const chatPool = [...messages].reverse();
