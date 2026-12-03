@@ -2510,6 +2510,7 @@ router.post('/generate', async function (request, response) {
             if (request.body.reasoning_effort) {
                 bodyParams['reasoning_effort'] = request.body.reasoning_effort;
             }
+            embedReasoningInContent(request.body.messages);
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
             apiUrl = API_NANOGPT;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.NANOGPT, request.body.secret_id);
@@ -2621,6 +2622,7 @@ router.post('/generate', async function (request, response) {
             if (request.body.json_schema) {
                 setJsonObjectFormat(bodyParams, request.body.messages, request.body.json_schema);
             }
+            embedReasoningInContent(request.body.messages);
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.SILICONFLOW) {
             const defaultApiUrl = request.body.siliconflow_endpoint === SILICONFLOW_ENDPOINT.CN
                 ? API_SILICONFLOW_CN : API_SILICONFLOW;

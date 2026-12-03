@@ -270,6 +270,7 @@ const interleaved_reasoning_providers = [
     chat_completion_sources.DEEPSEEK,
     chat_completion_sources.ZAI,
     chat_completion_sources.MISTRALAI,
+    chat_completion_sources.FEATHERLESS,
 ];
 
 export const ZAI_ENDPOINT = {

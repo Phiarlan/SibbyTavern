@@ -772,6 +772,10 @@ export function convertMistralMessages(messages, names) {
             messages[i + 1].role = 'user';
         }
     }
+    // Replay interleaved reasoning as visible content: the bare `reasoning`
+    // field is ignored by the API, and the proxy's request validator rejects
+    // ThinkChunk content.
+    embedReasoningInContent(messages);
 
     return messages;
 }
