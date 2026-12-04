@@ -421,15 +421,23 @@ export let chat = [];
 let chatPrefixCount = 0;
 
 /**
- * Fork (P1-A): drops the save boundary to `index` — call when a mutation
- * at/below the boundary invalidates the disk-identical prefix claim.
- * No-op when the index is above the boundary (tail-internal mutation).
- * @param {number} index Absolute message index of the mutation.
+ * Fork (P1-A): lowest absolute message index mutated since the last save
+ * serialization — the in-flight-save clamp for boundary recovery.
+ * @type {number}
  */
+let chatDirtyFloor = Number.MAX_SAFE_INTEGER;
+
 export function invalidateChatPrefix(index) {
-    if (Number.isInteger(index) && index >= 0) {
+    if (!Number.isInteger(index) || index < 0) return;
+    chatDirtyFloor = Math.min(chatDirtyFloor, index);
+    if (chatMemoryIsFull) {
         chatPrefixCount = Math.min(chatPrefixCount, index);
     }
+    // While memory is tail-only, guards are deliberately inert: indices in
+    // that window are tail-relative (clamping with them corrupts the offset
+    // and truncates the file), and tail mutations ride the whole-tail save
+    // by construction. The disk prefix cannot be mutated from a tail-only
+    // view — the messages aren't in memory.
 }
 
 /**
@@ -1692,9 +1700,7 @@ function getMessageDeletionStartId(id, deleteToolCalls = true) {
  */
 export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfirmation = false, deleteToolCalls = true) {
     // Fork (P1-A guard): deleting at/below the boundary invalidates it.
-    if (Number.isInteger(id) && id >= 0) {
-        chatPrefixCount = Math.min(chatPrefixCount, id);
-    }
+    invalidateChatPrefix(id);
     const canDeleteSwipe = swipeDeletionIndex !== undefined && swipeDeletionIndex !== null;
     if (canDeleteSwipe) {
         if (swipeDeletionIndex < 0) {
@@ -1737,7 +1743,7 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
     // (tool-call chains delete the whole preceding chain). The boundary must
     // drop to the range's floor — otherwise the disk-identical prefix would
     // resurrect the deleted range on the next tail save.
-    chatPrefixCount = Math.min(chatPrefixCount, firstMessageId);
+    invalidateChatPrefix(firstMessageId);
     const messageIds = Array.from({ length: id - firstMessageId + 1 }, (_, index) => id - index);
 
     // Delete from the end so earlier indices remain stable.
@@ -7741,6 +7747,9 @@ function ensureFullChatLoaded() {
                 // ── One synchronous block: merge, remap, shift ──
                 chat.splice(0, chat.length, ...prefix, ...inMemoryTail);
                 chatMemoryIsFull = true;
+                // Fresh disk-consistent state: tail-relative watermark entries
+                // from the pre-fill window are void.
+                chatDirtyFloor = Number.MAX_SAFE_INTEGER;
 
                 chatElement.children('.mes').each(function () {
                     const mesAttr = $(this).attr('mesid');
@@ -7861,6 +7870,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
             character_name: 'unused',
         };
 
+        // Fork (P1-A, recovery): the watermark covers mutations from
+        // serialization onward — anything earlier is already reflected in
+        // trimmedChat above (or has dropped the boundary via the guards).
+        // Reset ONCE, before any fetch: a per-attempt reset would lose
+        // mutations that landed during a 409-retried first attempt.
+        chatDirtyFloor = Number.MAX_SAFE_INTEGER;
+
         // Fork (P1-A): tail fast path — one retry on offset conflict.
         if (canTailSave) {
             for (let attempt = 0; attempt < 2; attempt++) {
@@ -7888,6 +7904,14 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
                 const result = await fetch('/api/chats/save-tail', saveChatRequest);
 
                 if (result.ok) {
+                    // Recovery: the server now holds [0..offset) + lines —
+                    // everything it wrote is disk-identical to memory. Raise the
+                    // boundary to cover it, clamped by in-flight mutations, and
+                    // only when memory is full (the fill's merge math requires
+                    // the tail-only boundary to keep its load-time meaning).
+                    if (chatMemoryIsFull) {
+                        chatPrefixCount = Math.max(chatPrefixCount, Math.min(chatPrefixCount + lines.length, chatDirtyFloor));
+                    }
                     return;
                 }
 
@@ -7929,8 +7953,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         const result = await fetch('/api/chats/save', saveChatRequest);
 
         if (result.ok) {
-            // The full array is now on disk and in memory — no boundary exists.
-            chatPrefixCount = 0;
+            // A plain full save wrote the entire chat — memory is disk-identical up
+            // to the in-flight mutation floor, so the boundary can rise and the NEXT
+            // save becomes a tail save. Snapshot saves (mesId/chatData) deliberately
+            // truncate and keep the boundary at 0.
+            chatPrefixCount = (mesId === undefined && chatData === undefined)
+                ? Math.min(trimmedChat.length, chatDirtyFloor)
+                : 0;
             chatMemoryIsFull = true;
             return;
         }
@@ -8851,7 +8880,8 @@ async function messageEditCancel(messageId = this_edit_mes_id) {
 async function messageEditMove(sourceId, targetId) {
     // Fork (P1-A guard): moving a message at/below the boundary rewrites the
     // prefix's arrangement — invalidate down to the lower of the two indices.
-    chatPrefixCount = Math.min(chatPrefixCount, sourceId, targetId);
+    invalidateChatPrefix(sourceId);
+    invalidateChatPrefix(targetId);
     if (is_send_press) {
         console.warn(`The message #${sourceId} was not moved to #${targetId} because a generation is in progress.`);
         return false;
@@ -8897,9 +8927,7 @@ async function messageEditMove(sourceId, targetId) {
 
 async function messageEditDone(div) {
     // Fork (P1-A guard): editing at/below the boundary invalidates it.
-    if (this_edit_mes_id !== undefined && this_edit_mes_id >= 0) {
-        chatPrefixCount = Math.min(chatPrefixCount, this_edit_mes_id);
-    }
+    invalidateChatPrefix(this_edit_mes_id);
     if (!(this_edit_mes_id >= 0)) {
         console.trace('this_edit_mes_id cannot be blank when calling messageEditDone.');
         return;
@@ -10502,7 +10530,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     // Fork (P1-A guard): swiping mutates chat[mesId] data (swipe_id, swipes,
     // swipe_info, cleared extras). A swipe at/below the boundary invalidates
     // the disk-identical prefix claim above it.
-    chatPrefixCount = Math.min(chatPrefixCount, mesId);
+    invalidateChatPrefix(mesId);
 
     if ([SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
         console.info(`The ${direction} swipe source on message #${mesId} is ${source}, Most checks have been bypassed. `);
@@ -12505,7 +12533,7 @@ jQuery(async function () {
             clone.mes = clone.mes.trim();
         }
 
-        chatPrefixCount = Math.min(chatPrefixCount, Number(this_edit_mes_id) + 1);
+        invalidateChatPrefix(Number(this_edit_mes_id) + 1);
         chat.splice(Number(this_edit_mes_id) + 1, 0, clone);
         const newMessageElement = updateMessageElement(clone);
         this_edit_mes_element.after(newMessageElement);
