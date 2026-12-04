@@ -2723,6 +2723,36 @@ export const originalWIDataKeyMap = {
     'ignoreBudget': 'extensions.ignore_budget',
 };
 
+/** uid → original entry object, keyed on the identity of data.originalData.entries.
+ *  Identity keying: a wholesale replacement of the array (editor re-open via the
+ *  clone-on-get worldInfoCache, re-import) builds a fresh map automatically.
+ *  WeakMap: the cache can never leak into a serialized save.
+ *  Raw uid keys (no coercion): Map's SameValueZero is equivalent to the strict
+ *  `===` of the original linear find, so lookup semantics are preserved exactly.
+ *  First occurrence wins, matching Array.prototype.find. */
+const originalEntryMapCache = new WeakMap();
+
+function getOriginalEntryMap(data) {
+    const entries = data?.originalData?.entries;
+    if (!Array.isArray(entries)) return null;
+    let map = originalEntryMapCache.get(entries);
+    if (!map) {
+        map = new Map();
+        for (const entry of entries) {
+            if (entry && !map.has(entry.uid)) {
+                map.set(entry.uid, entry);
+            }
+        }
+        originalEntryMapCache.set(entries, map);
+    }
+    return map;
+}
+
+function invalidateOriginalEntryMap(data) {
+    const entries = data?.originalData?.entries;
+    if (Array.isArray(entries)) originalEntryMapCache.delete(entries);
+}
+
 /** Checks the state of the current search, and adds/removes the search sorting option accordingly */
 function verifyWorldInfoSearchSortRule() {
     const searchTerm = worldInfoFilter.getFilterData(FILTER_TYPES.WORLD_INFO_SEARCH);
@@ -2755,7 +2785,15 @@ function verifyWorldInfoSearchSortRule() {
  */
 export function setWIOriginalDataValue(data, uid, key, value) {
     if (data.originalData && Array.isArray(data.originalData.entries)) {
-        let originalEntry = data.originalData.entries.find(x => x.uid === uid);
+        let originalEntry = getOriginalEntryMap(data).get(uid);
+
+        if (!originalEntry) {
+            // Backstop: a miss means the map went stale (an entry added to originalData.entries without invalidation.
+            // No such site exists in this module, but the function is exported and extensions mutate state). 
+            // Linear-find once with the original strict semantics, then heal the map so later lookups are O(1) again.
+            originalEntry = data.originalData.entries.find(x => x.uid === uid);
+            if (originalEntry) getOriginalEntryMap(data).set(uid, originalEntry);
+        }
 
         if (!originalEntry) {
             return;
@@ -2779,6 +2817,9 @@ export function deleteWIOriginalDataValue(data, uid) {
 
         if (originalIndex >= 0) {
             data.originalData.entries.splice(originalIndex, 1);
+            // splice mutates in place (identity preserved), so the identity-keyed cache must be dropped manually — otherwise a
+            // later lookup for this uid would hit the detached entry.
+            invalidateOriginalEntryMap(data);
         }
     }
 }
