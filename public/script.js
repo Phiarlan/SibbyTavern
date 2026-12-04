@@ -412,6 +412,36 @@ export let name1 = default_user_name;
 export let name2 = systemUserName;
 /** @type {ChatMessage[]} */
 export let chat = [];
+/**
+ * Fork (P1-A/P1-B): number of messages that exist on disk ABOVE the
+ * in-memory chat (tail-mode load). 0 = the in-memory chat is the whole
+ * chat (legacy full load, or the floor has been lifted).
+ * @type {number}
+ */
+let chatPrefixCount = 0;
+
+/**
+ * Fork (P1-A): drops the save boundary to `index` — call when a mutation
+ * at/below the boundary invalidates the disk-identical prefix claim.
+ * No-op when the index is above the boundary (tail-internal mutation).
+ * @param {number} index Absolute message index of the mutation.
+ */
+export function invalidateChatPrefix(index) {
+    if (Number.isInteger(index) && index >= 0) {
+        chatPrefixCount = Math.min(chatPrefixCount, index);
+    }
+}
+
+/**
+ * Fork (P1-B, Design B): whether the in-memory chat holds the FULL chat
+ * (true — post background-fill, full load, or empty) or only the tail
+ * (false — between tail load and fill completion). With chatPrefixCount,
+ * this defines the save boundary's meaning: boundary > 0 + full memory =
+ * disk-identical prefix sits INSIDE memory; boundary > 0 + tail-only =
+ * prefix exists only on disk.
+ * @type {boolean}
+ */
+let chatMemoryIsFull = false;
 
 /**
  * @type {import('./scripts/constants.js').SWIPE_STATE}
@@ -1446,6 +1476,15 @@ export async function showMoreMessages(messagesToLoad = null) {
     if (isNaN(messageId)) {
         messageId = getLastMessageId() + 1;
     }
+    // Fork (P1-B, Design B): floor-hit — only while memory is still tail-only
+    // (fill in flight or failed). The fill merges and remaps in one block;
+    // here we only shift this function's view of the first displayed id.
+    if (!chatMemoryIsFull && chatPrefixCount > 0 && messageId === 0) {
+        await ensureFullChatLoaded().catch(() => { });
+        if (chatMemoryIsFull) {
+            messageId += chatPrefixCount;
+        }
+    }
 
     console.debug('Inserting messages before', messageId, 'count', count, 'chat length', chat.length);
     const prevHeight = chatElement.prop('scrollHeight');
@@ -1467,7 +1506,8 @@ export async function showMoreMessages(messagesToLoad = null) {
 
     refreshSwipeButtons();
 
-    if (firstId === 0) {
+    // Fork (P1-B, Design B): exhausted only when the FULL chat is in memory.
+    if (firstId === 0 && (chatMemoryIsFull || chatPrefixCount === 0)) {
         showMoreButton.remove();
     }
 
@@ -1484,8 +1524,11 @@ export async function printMessages() {
     let startIndex = 0;
     let count = power_user.chat_truncation || Number.MAX_SAFE_INTEGER;
 
-    if (chat.length > count) {
-        startIndex = chat.length - count;
+    // Fork (P1-B): the show-more button is also needed when the in-memory
+    // chat is a tail of a larger on-disk chat — display == memory size, so
+    // the stock length check can't see the disk prefix above it.
+    if (chat.length > count || (!chatMemoryIsFull && chatPrefixCount > 0)) {
+        startIndex = chat.length > count ? chat.length - count : 0;
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
     }
 
@@ -1648,6 +1691,10 @@ function getMessageDeletionStartId(id, deleteToolCalls = true) {
  * @param {boolean} [deleteToolCalls=true] Whether to delete preceding tool-call messages.
  */
 export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfirmation = false, deleteToolCalls = true) {
+    // Fork (P1-A guard): deleting at/below the boundary invalidates it.
+    if (Number.isInteger(id) && id >= 0) {
+        chatPrefixCount = Math.min(chatPrefixCount, id);
+    }
     const canDeleteSwipe = swipeDeletionIndex !== undefined && swipeDeletionIndex !== null;
     if (canDeleteSwipe) {
         if (swipeDeletionIndex < 0) {
@@ -1686,6 +1733,11 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
     }
 
     const firstMessageId = getMessageDeletionStartId(id, deleteToolCalls);
+    // Fork (P1-A guard): the deletion range extends DOWN to firstMessageId
+    // (tool-call chains delete the whole preceding chain). The boundary must
+    // drop to the range's floor — otherwise the disk-identical prefix would
+    // resurrect the deleted range on the next tail save.
+    chatPrefixCount = Math.min(chatPrefixCount, firstMessageId);
     const messageIds = Array.from({ length: id - firstMessageId + 1 }, (_, index) => id - index);
 
     // Delete from the end so earlier indices remain stable.
@@ -3303,6 +3355,14 @@ export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
  * @returns {Promise<string>} Generated text. If using structured output, will contain a serialized JSON object.
  */
 export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = false, skipWIAN = false, quietImage = null, quietName = null, responseLength = null, forceChId = null, jsonSchema = null, removeReasoning = true, trimToSentence = false } = {}) {
+    // Fork (P1-B, Design B): guarantee full-chat memory before building
+    // history — the prompt must be bounded by the context budget, not by
+    // what was rendered. A failed fill degrades loudly, not silently.
+    try {
+        await ensureFullChatLoaded();
+    } catch {
+        toastr.warning(t`Chat history could not be fully loaded; context is limited to the displayed messages.`, t`Performance Mode`);
+    }
     if (arguments.length > 0 && typeof arguments[0] !== 'object') {
         console.trace('generateQuietPrompt called with positional arguments. Please use an object instead.');
         [quietPrompt, quietToLoud, skipWIAN, quietImage, quietName, responseLength, forceChId, jsonSchema] = arguments;
@@ -4533,6 +4593,14 @@ function removeLastMessage() {
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
 export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0 } = {}, dryRun = false) {
+    // Fork (P1-B, Design B): guarantee full-chat memory before building
+    // history — the prompt must be bounded by the context budget, not by
+    // what was rendered. A failed fill degrades loudly, not silently.
+    try {
+        await ensureFullChatLoaded();
+    } catch {
+        toastr.warning(t`Chat history could not be fully loaded; context is limited to the displayed messages.`, t`Performance Mode`);
+    }
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();
@@ -7627,6 +7695,112 @@ export function saveChatDebounced() {
 }
 
 /**
+ * Fork (P1-B, Design B): background full-chat fill. Merges the disk prefix
+ * above the in-memory tail so the prompt builder, extensions, and absolute-id
+ * flows see the complete chat (stock semantics) — while PRESERVING the save
+ * boundary, so tail saves stay ~900KB. Single-flight: concurrent callers
+ * await the same promise. No-op when memory is already full.
+ *
+ * The merge + mesid remap + editor-state shift run as ONE synchronous block —
+ * JS run-to-completion means no observer or handler can see the intermediate
+ * state, and any mutation before the block is captured in the tail snapshot
+ * while any mutation after it targets already-shifted indices.
+ * @returns {Promise<void>}
+ */
+let chatFillInFlight = null;
+
+function ensureFullChatLoaded() {
+    if (chatMemoryIsFull) return Promise.resolve();
+    if (chatFillInFlight) return chatFillInFlight;
+
+    chatFillInFlight = (async () => {
+        try {
+            const response = await fetch('/api/chats/get', {
+                method: 'POST',
+                cache: 'no-cache',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({
+                    ch_name: characters[this_chid].name,
+                    file_name: characters[this_chid].chat,
+                    avatar_url: characters[this_chid].avatar,
+                }),
+            });
+            if (!response.ok) throw new Error('Chat could not be loaded');
+
+            const data = await response.json();
+            if (Array.isArray(data) && data.length > 0) {
+                const diskMessages = data.slice(1); // [0] is the header line
+                const prefix = diskMessages.slice(0, chatPrefixCount);
+                if (prefix.length < chatPrefixCount) {
+                    // Disk shrank below the boundary (external rewrite) — keep
+                    // what exists; the in-memory tail remains the newer state.
+                    chatPrefixCount = prefix.length;
+                }
+                const inMemoryTail = chat.slice();
+
+                // ── One synchronous block: merge, remap, shift ──
+                chat.splice(0, chat.length, ...prefix, ...inMemoryTail);
+                chatMemoryIsFull = true;
+
+                chatElement.children('.mes').each(function () {
+                    const mesAttr = $(this).attr('mesid');
+                    const old = Number(mesAttr);
+                    if (mesAttr !== undefined && !Number.isNaN(old)) {
+                        $(this).attr('mesid', String(prefix.length + old));
+                    }
+                });
+
+                // The open editor's target must follow the shift, or the next
+                // messageEditDone writes to a prefix message.
+                if (this_edit_mes_id !== undefined && this_edit_mes_id >= 0) {
+                    this_edit_mes_id += prefix.length;
+                }
+                // ── end synchronous block ──
+            } else {
+                // Empty/missing file — nothing to merge; memory is the chat.
+                chatMemoryIsFull = true;
+            }
+        } finally {
+            chatFillInFlight = null;
+        }
+    })();
+    return chatFillInFlight;
+}
+
+/**
+ * Fork (P1-A): shared failure handling for both save paths. Non-integrity
+ * errors throw (caller's catch shows the toastr). Integrity errors show the
+ * overwrite popup; confirmed → force-retry, declined → page reload.
+ * Mirrors the original inline flow in saveChat exactly.
+ * @param {Response} result
+ * @param {object} options
+ * @returns {Promise<void>}
+ */
+async function handleIntegrityFailure(result, { chatName, withMetadata, mesId, force }) {
+    const errorData = await result.json().catch(() => null);
+    const isIntegrityError = errorData?.error === 'integrity' && !force;
+    if (!isIntegrityError) {
+        throw new Error(result.statusText);
+    }
+
+    const popupResult = await Popup.show.input(
+        t`ERROR: Chat integrity check failed while saving the file.`,
+        t`<p>After you click OK, the page will be reloaded to prevent data corruption.</p>
+          <p>To confirm an overwrite (and potentially <b>LOSE YOUR DATA</b>), enter <code>OVERWRITE</code> (in all caps) in the box below before clicking OK.</p>`,
+        '',
+        { okButton: 'OK', cancelButton: false },
+    );
+
+    if (popupResult !== 'OVERWRITE') {
+        console.warn('Chat integrity check failed, and user did not confirm the overwrite. Reloading the page.');
+        window.location.reload();
+        return;
+    }
+
+    await saveChat({ chatName, withMetadata, mesId, force: true });
+}
+
+/**
  * Saves the chat to the server.
  * @param {object} [options] - Additional options.
  * @param {string} [options.chatName] The name of the chat file to save to
@@ -7663,20 +7837,83 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
 
     characters[this_chid].date_last_chat = Date.now();
 
-    const trimmedChat = Array.isArray(chatData)
-        ? chatData
-        : (mesId !== undefined && mesId >= 0 && mesId < chat.length)
-            ? chat.slice(0, Number(mesId) + 1)
-            : chat.slice();
-
-    /** @type {ChatHeader} */
-    const chatHeader = {
-        chat_metadata: metadata,
-        user_name: 'unused',
-        character_name: 'unused',
-    };
+    // Fork (P1-A): tail saving activates whenever a save boundary exists
+    // (disk-identical prefix above it). Memory may be tail-only (pre-fill) or
+    // full (post-fill) — the lines computation below handles both. Snapshot
+    // saves (mesId/chatData) can't be expressed as a tail and need full memory.
+    const canTailSave = chatPrefixCount > 0 && mesId === undefined && chatData === undefined;
 
     try {
+        if (chatPrefixCount > 0 && !canTailSave && !chatMemoryIsFull) {
+            await ensureFullChatLoaded();
+        }
+
+        const trimmedChat = Array.isArray(chatData)
+            ? chatData
+            : (mesId !== undefined && mesId >= 0 && mesId < chat.length)
+                ? chat.slice(0, Number(mesId) + 1)
+                : chat.slice();
+
+        /** @type {ChatHeader} */
+        const chatHeader = {
+            chat_metadata: metadata,
+            user_name: 'unused',
+            character_name: 'unused',
+        };
+
+        // Fork (P1-A): tail fast path — one retry on offset conflict.
+        if (canTailSave) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                // Boundary-aware lines: memory[0]'s absolute index is the
+                // boundary itself when tail-only, or 0 when full. Either way
+                // the server keeps `offset` disk messages and receives
+                // everything above it — no duplication in either state.
+                const memoryStart = chatMemoryIsFull ? 0 : chatPrefixCount;
+                const lines = trimmedChat.slice(chatPrefixCount - memoryStart);
+
+                const saveChatRequest = await compressRequest({
+                    method: 'POST',
+                    cache: 'no-cache',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({
+                        ch_name: characters[this_chid].name,
+                        file_name: fileName,
+                        avatar_url: characters[this_chid].avatar,
+                        offset: chatPrefixCount,
+                        header: chatHeader,
+                        lines: lines,
+                        force: force,
+                    }),
+                });
+                const result = await fetch('/api/chats/save-tail', saveChatRequest);
+
+                if (result.ok) {
+                    return;
+                }
+
+                if (result.status === 409) {
+                    const conflict = await result.json().catch(() => null);
+                    if (attempt === 0 && Number.isInteger(conflict?.actual) && conflict.actual >= 0) {
+                        // Disk is authoritative for the prefix: adopt its count and
+                        // retry once. Append-never-truncate — the resent tail rides
+                        // after whatever the disk now holds.
+                        chatPrefixCount = conflict.actual;
+                        continue;
+                    }
+                    // Unresolvable conflict. A full save would write only memory over
+                    // the file — the data-loss trap — so fail loudly.
+                    toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved (tail offset conflict)`);
+                    console.error('save-tail offset conflict could not be resolved', conflict);
+                    return;
+                }
+
+                // Integrity and other failures: same handling as the full path.
+                await handleIntegrityFailure(result, { chatName, withMetadata, mesId, force });
+                return;
+            }
+            return; // the second attempt's outcome was handled inside the loop
+        }
+
         const saveChatRequest = await compressRequest({
             method: 'POST',
             cache: 'no-cache',
@@ -7692,32 +7929,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         const result = await fetch('/api/chats/save', saveChatRequest);
 
         if (result.ok) {
+            // The full array is now on disk and in memory — no boundary exists.
+            chatPrefixCount = 0;
+            chatMemoryIsFull = true;
             return;
         }
 
-        const errorData = await result.json();
-        const isIntegrityError = errorData?.error === 'integrity' && !force;
-        if (!isIntegrityError) {
-            throw new Error(result.statusText);
-        }
-
-        const popupResult = await Popup.show.input(
-            t`ERROR: Chat integrity check failed while saving the file.`,
-            t`<p>After you click OK, the page will be reloaded to prevent data corruption.</p>
-              <p>To confirm an overwrite (and potentially <b>LOSE YOUR DATA</b>), enter <code>OVERWRITE</code> (in all caps) in the box below before clicking OK.</p>`,
-            '',
-            { okButton: 'OK', cancelButton: false },
-        );
-
-        const forceSaveConfirmed = popupResult === 'OVERWRITE';
-
-        if (!forceSaveConfirmed) {
-            console.warn('Chat integrity check failed, and user did not confirm the overwrite. Reloading the page.');
-            window.location.reload();
-            return;
-        }
-
-        await saveChat({ chatName, withMetadata, mesId, force: true });
+        await handleIntegrityFailure(result, { chatName, withMetadata, mesId, force });
     } catch (error) {
         console.error(error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved`);
@@ -7880,15 +8098,24 @@ export async function getChat() {
     try {
         await unshallowCharacter(this_chid);
 
+        // Fork (P1-B): request only the tail when a finite Messages-to-Load is
+        // configured. chat_truncation 0/undefined = unlimited → no limit sent →
+        // legacy full-array load, byte-identical to stock behavior.
+        const truncationLimit = Number(power_user.chat_truncation) || 0;
+        const requestBody = {
+            ch_name: characters[this_chid].name,
+            file_name: characters[this_chid].chat,
+            avatar_url: characters[this_chid].avatar,
+        };
+        if (truncationLimit > 0) {
+            requestBody.limit = truncationLimit;
+        }
+
         const response = await fetch('/api/chats/get', {
             method: 'POST',
             headers: getRequestHeaders(),
             cache: 'no-cache',
-            body: JSON.stringify({
-                ch_name: characters[this_chid].name,
-                file_name: characters[this_chid].chat,
-                avatar_url: characters[this_chid].avatar,
-            }),
+            body: JSON.stringify(requestBody),
         });
 
         if (!response.ok) {
@@ -7902,15 +8129,34 @@ export async function getChat() {
             chat_metadata = chatHeader?.chat_metadata ?? {};
             chat.splice(0, chat.length, ...data);
             chat.forEach(ensureMessageMediaIsArray);
+            chatPrefixCount = 0;
+            chatMemoryIsFull = true;
+        } else if (data && typeof data === 'object' && Array.isArray(data.items)) {
+            // Fork (P1-B): tail envelope — header + the last `limit` messages + total.
+            chat_metadata = data.header?.chat_metadata ?? {};
+            chat.splice(0, chat.length, ...data.items);
+            chat.forEach(ensureMessageMediaIsArray);
+            chatPrefixCount = Math.max(0, (Number(data.total) || 0) - data.items.length);
+            chatMemoryIsFull = false;
         } else {
             // An empty/corrupted chat file
             chat.splice(0, chat.length);
             chat_metadata = {};
+            chatPrefixCount = 0;
+            chatMemoryIsFull = true;
         }
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
         }
         await getChatResult();
+        // Fork (P1-B, Design B): non-blocking background fill after a tail
+        // load (memory tail-only + disk prefix above it). Render is complete;
+        // this restores full-chat memory (prompt builder, extensions,
+        // absolute-id flows) while preserving the save boundary. Failures are
+        // loud and retried on next attempt.
+        if (!chatMemoryIsFull && chatPrefixCount > 0) {
+            ensureFullChatLoaded().catch((err) => console.error('Background chat fill failed.', err));
+        }
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid] } });
 
         // Focus on the textarea if not already focused on a visible text input
@@ -8603,6 +8849,9 @@ async function messageEditCancel(messageId = this_edit_mes_id) {
  * @returns {Promise<boolean>} True if the messages were moved, false otherwise
  */
 async function messageEditMove(sourceId, targetId) {
+    // Fork (P1-A guard): moving a message at/below the boundary rewrites the
+    // prefix's arrangement — invalidate down to the lower of the two indices.
+    chatPrefixCount = Math.min(chatPrefixCount, sourceId, targetId);
     if (is_send_press) {
         console.warn(`The message #${sourceId} was not moved to #${targetId} because a generation is in progress.`);
         return false;
@@ -8647,6 +8896,10 @@ async function messageEditMove(sourceId, targetId) {
 }
 
 async function messageEditDone(div) {
+    // Fork (P1-A guard): editing at/below the boundary invalidates it.
+    if (this_edit_mes_id !== undefined && this_edit_mes_id >= 0) {
+        chatPrefixCount = Math.min(chatPrefixCount, this_edit_mes_id);
+    }
     if (!(this_edit_mes_id >= 0)) {
         console.trace('this_edit_mes_id cannot be blank when calling messageEditDone.');
         return;
@@ -10245,6 +10498,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
 
     const mesId = Number(forceMesId ?? event?.currentTarget?.closest('.mes')?.getAttribute('mesid') ?? messageIndex ?? chat.length - 1);
+
+    // Fork (P1-A guard): swiping mutates chat[mesId] data (swipe_id, swipes,
+    // swipe_info, cleared extras). A swipe at/below the boundary invalidates
+    // the disk-identical prefix claim above it.
+    chatPrefixCount = Math.min(chatPrefixCount, mesId);
 
     if ([SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
         console.info(`The ${direction} swipe source on message #${mesId} is ${source}, Most checks have been bypassed. `);
@@ -12247,6 +12505,7 @@ jQuery(async function () {
             clone.mes = clone.mes.trim();
         }
 
+        chatPrefixCount = Math.min(chatPrefixCount, Number(this_edit_mes_id) + 1);
         chat.splice(Number(this_edit_mes_id) + 1, 0, clone);
         const newMessageElement = updateMessageElement(clone);
         this_edit_mes_element.after(newMessageElement);
