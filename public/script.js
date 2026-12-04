@@ -1489,9 +1489,9 @@ export async function printMessages() {
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
     }
 
-    // perf: enable content-visibility for the initial render, then remove it
-    // before the final scroll so the bottom anchor and scrollbar use real
-    // heights (no estimate-correction jitter during scrolling).
+    // perf: content-visibility stays on for the chat's lifetime — offscreen
+    // messages never lay out until scrolled to. (Removal forced a full layout
+    // pass over the entire DOM on every load, which regressed load time.)
     chatElement.addClass('mes-cv');
     await redisplayChat({ startIndex, fade: false });
     chatElement.removeClass('mes-cv');
@@ -2778,6 +2778,14 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
         }
     }
 
+    // perf(P0-3): per-message height estimate for content-visibility, so the
+    // scrollbar's geometry matches reality before offscreen messages render.
+    // Rough model: ~70 chars/line at chat width, ~21px line height, +48px chrome.
+    // Inline value overrides the CSS var fallback; harmless when CV is inactive.
+    // Covers both branches: new messages and swipe updates (content changed).
+    const estHeight = Math.min(150000, Math.max(60, Math.ceil(String(mes?.mes ?? '').length / 70) * 21 + 48));
+    $(messageElement).css('contain-intrinsic-size', `auto ${estHeight}px`);
+
 
     //last_mes should always be updated.
     chatElement.find('.mes').removeClass('last_mes');
@@ -2975,6 +2983,25 @@ export function scrollChatToBottom({ waitForFrame } = {}) {
         }
 
         chatElement.scrollTop(position);
+        // perf(P0-3): measure the real average height of the bottom (on-screen)
+        // messages and publish it as the content-visibility size estimate, so
+        // the scrollbar doesn't jitter as estimates are replaced by real heights.
+        // Only the last few messages are measured: reading geometry on offscreen
+        // content-visibility elements forces their layout, which would defeat
+        // the optimization. The bottom messages are on-screen after the scroll,
+        // so their heights are already real. Runs inside the existing rAF so no
+        // second frame callback is scheduled.
+        const all = chatElement[0].querySelectorAll('.mes');
+
+        const sample = Math.min(10, all.length);
+        if (sample > 0) {
+            let total = 0;
+            for (let i = all.length - sample; i < all.length; i++) {
+                total += all[i].offsetHeight;
+            }
+            document.documentElement.style.setProperty('--st-mes-est', `${Math.round(total / sample)}px`);
+        }
+
         requestId = null;
     };
 

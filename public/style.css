@@ -6516,5 +6516,5 @@ body:not(.movingUI) .drawer-content.maximized {
    estimate corrections). */
 #chat.mes-cv .mes:not(.last_mes) {
     content-visibility: auto;
-    contain-intrinsic-size: auto 300px;
+    contain-intrinsic-size: auto var(--st-mes-est, 300px);
 }
