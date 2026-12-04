@@ -12443,7 +12443,11 @@ jQuery(async function () {
         icon.toggleClass('down up');
         icon.toggleClass('fa-circle-chevron-down fa-circle-chevron-up');
         drawer.trigger('inline-drawer-toggle');
+        // fix: inline drawers respect the app-wide animation_duration (125ms default, 0 for reduced_motion) instead of jQuery's silent
+        // 400ms fallback (fx.speeds._default: no duration key meant the default fired).
+        const drawerDuration = Number(animation_duration) || 0;
         drawerContent.stop().slideToggle({
+            duration: drawerDuration,
             complete: () => {
                 $(this).css('height', '');
             },
