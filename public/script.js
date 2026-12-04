@@ -2161,7 +2161,7 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
     mes = DOMPurify.sanitize(mes, config);
     mes = decodeStyleTags(mes, { prefix: '.mes_text ' });
 
-    return mes;
+    return wrapCollapsibleCodeBlocks(mes, messageId);
 }
 
 /**
