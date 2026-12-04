@@ -7756,6 +7756,8 @@ function ensureFullChatLoaded() {
                     const old = Number(mesAttr);
                     if (mesAttr !== undefined && !Number.isNaN(old)) {
                         $(this).attr('mesid', String(prefix.length + old));
+                        // Label rides the remap — render-time text, stale otherwise.
+                        $(this).find('.mesIDDisplay').first().text('#' + (prefix.length + old));
                     }
                 });
 
