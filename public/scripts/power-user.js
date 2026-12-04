@@ -440,6 +440,13 @@ export function fixMarkdown(text, forDisplay) {
     let newText = text;
     for (let i = matches.length - 1; i >= 0; i--) {
         let matchText = matches[i][0];
+        // fix: if this match's delimiter is part of a longer formatting run (an adjacent '*'/'_' outside the match bounds),
+        // the lazy pairing is suspect. Skip stripping; leave the match untouched.
+        const runAfter = text[matches[i].index + matchText.length];
+        const runBefore = text[matches[i].index - 1];
+        if ((runAfter && '*_'.includes(runAfter)) || (runBefore && '*_'.includes(runBefore))) {
+            continue;
+        }
         let replacementText = matchText.replace(/(\*|_)([\t \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]+)|([\t \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]+)(\*|_)/g, '$1$4');
         newText = newText.slice(0, matches[i].index) + replacementText + newText.slice(matches[i].index + matchText.length);
     }
