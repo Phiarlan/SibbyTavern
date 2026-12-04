@@ -149,7 +149,7 @@ router.post('/status', async function (request, response) {
                 url += '/info';
                 break;
         }
-        
+
         // A bare /v1/models call returns only the 50 most trending models (or
         // the user's pinned models). When the client sends search parameters,
         // forward them so the model browser queries the whole catalogue.

@@ -2789,7 +2789,7 @@ export function setWIOriginalDataValue(data, uid, key, value) {
 
         if (!originalEntry) {
             // Backstop: a miss means the map went stale (an entry added to originalData.entries without invalidation.
-            // No such site exists in this module, but the function is exported and extensions mutate state). 
+            // No such site exists in this module, but the function is exported and extensions mutate state).
             // Linear-find once with the original strict semantics, then heal the map so later lookups are O(1) again.
             originalEntry = data.originalData.entries.find(x => x.uid === uid);
             if (originalEntry) getOriginalEntryMap(data).set(uid, originalEntry);
