@@ -1540,9 +1540,6 @@ export async function printMessages() {
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
     }
 
-    // perf: content-visibility stays on for the chat's lifetime — offscreen
-    // messages never lay out until scrolled to. (Removal forced a full layout
-    // pass over the entire DOM on every load, which regressed load time.)
     chatElement.addClass('mes-cv');
     await redisplayChat({ startIndex, fade: false });
     chatElement.removeClass('mes-cv');
@@ -1570,18 +1567,38 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     const messages = targetChat.slice(startIndex);
 
     if (messages.length > 0) {
-        const newMessageElements = messages.map((message, offset) => {
-            const i = startIndex + offset;
-            const messageElement = updateMessageElement(message, { messageId: i });
+        // Fork (P1-3): chunked, yielding render. The stock .map() built every
+        // message element in one synchronous loop — on large displays that is
+        // a single main-thread freeze spanning the whole render (~95ms per
+        // message measured on the pathological 25MB corpus: 51.8s, 95%
+        // saturation). Build in chunks of RENDER_CHUNK and append per chunk:
+        // messages become visible while later ones are still formatting, and
+        // input/timers run between chunks. Renders smaller than one chunk
+        // take the stock path exactly — no yield, no behavior change.
+        const RENDER_CHUNK = 10;
 
-            return messageElement[0];
-        });
+        /** @type {HTMLElement[]} */
+        let batch = [];
+
+        for (let offset = 0; offset < messages.length; offset++) {
+            const i = startIndex + offset;
+            const messageElement = updateMessageElement(messages[offset], { messageId: i });
+            batch.push(messageElement[0]);
+
+            if (batch.length >= RENDER_CHUNK && offset < messages.length - 1) {
+                chatElement.append(batch);
+                batch = [];
+                await new Promise(resolve => requestAnimationFrame(() => resolve()));
+            }
+        }
+
+        // Flush the remainder — no trailing yield; the post-render passes take over.
+        if (batch.length > 0) {
+            chatElement.append(batch);
+        }
 
         //The last_mes has been removed, add it to the new last message.
-        newMessageElements.at(-1).classList.add('last_mes');
-
-        //Append to chat in one DOM update.
-        chatElement.append(newMessageElements);
+        chatElement.children('.mes').last().addClass('last_mes');
 
         applyCharacterTagsToMessageDivs({ mesIds: lodash.range(startIndex, targetChat.length, 1) });
     }
