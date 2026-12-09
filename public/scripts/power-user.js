@@ -462,9 +462,16 @@ export function fixMarkdown(text, forDisplay) {
     // Fix asterisks, and quotes that are not paired
     for (let index = 0; index < splitText.length; index++) {
         const line = splitText[index];
+        // A leading list marker is not an emphasis delimiter. If it is counted,
+        // a balanced bulleted line ("* **bold** and *em* ...") looks unpaired
+        // and the appender below "repairs" it by adding a stray closing
+        // asterisk to the end of the line. Count against a copy with the
+        // marker removed; the append still operates on the original line.
+        const bulletMatch = line.match(/^\s*\*\s/);
+        const lineForCounting = bulletMatch ? line.slice(bulletMatch[0].length) : line;
         const charsToCheck = ['*', '"'];
         for (const char of charsToCheck) {
-            if (line.includes(char) && isOdd(countOccurrences(line, char))) {
+            if (lineForCounting.includes(char) && isOdd(countOccurrences(lineForCounting, char))) {
                 splitText[index] = line.trimEnd() + char;
             }
         }
