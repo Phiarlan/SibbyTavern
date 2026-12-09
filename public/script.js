@@ -11391,6 +11391,7 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
         const eventData = { avatarId: body.avatar_url, groupId, oldFileName: body.original_file, newFileName: body.renamed_file };
         await eventSource.emit(event_types.CHAT_RENAMED, eventData);
     } catch {
+        await loaderHandle?.hide();
         await delay(500);
         await callGenericPopup('An error has occurred. Chat was not renamed.', POPUP_TYPE.TEXT);
     } finally {
