@@ -1542,9 +1542,29 @@ export async function printMessages() {
 
     chatElement.addClass('mes-cv');
     await redisplayChat({ startIndex, fade: false });
-    chatElement.removeClass('mes-cv');
 
-    scrollChatToBottom({ waitForFrame: true });
+    const chatNode = chatElement[0];
+    let anchorEl = null;
+    let anchorOffset = 0;
+    if (chatNode.scrollTop > 0) {
+        for (const el of chatNode.querySelectorAll('.mes')) {
+            if (el.offsetTop >= chatNode.scrollTop) {
+                anchorEl = el;
+                anchorOffset = el.offsetTop - chatNode.scrollTop;
+                break;
+            }
+        }
+    }
+    chatElement.removeClass('mes-cv');
+    if (anchorEl) {
+        chatNode.scrollTop = anchorEl.offsetTop - anchorOffset;
+    }
+
+    // Fork (P1-3): settle-scroll, guarded at EXECUTION time inside
+    // scrollChatToBottom (respectUserPosition) — the deferred rAF can fire
+    // after the user has scrolled away, which a schedule-time check
+    // (the previous call-site guard) cannot see.
+    scrollChatToBottom({ waitForFrame: true, respectUserPosition: true });
     delay(debounce_timeout.short).then(() => scrollOnMediaLoad());
 }
 
@@ -1564,43 +1584,82 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
 
     const t1 = performance.now();
 
+    // Fork (P1-3): the scroll-anchor compensation in the yield block reads
+    // the chat container's geometry directly (plain DOM property reads —
+    // no jQuery object churn).
+    const chatNode = chatElement[0];
+
     const messages = targetChat.slice(startIndex);
 
     if (messages.length > 0) {
-        // Fork (P1-3): chunked, yielding render. The stock .map() built every
-        // message element in one synchronous loop — on large displays that is
-        // a single main-thread freeze spanning the whole render (~95ms per
-        // message measured on the pathological 25MB corpus: 51.8s, 95%
-        // saturation). Build in chunks of RENDER_CHUNK and append per chunk:
-        // messages become visible while later ones are still formatting, and
-        // input/timers run between chunks. Renders smaller than one chunk
-        // take the stock path exactly — no yield, no behavior change.
-        const RENDER_CHUNK = 10;
+        // Fork (P1-3): bottom-up, chunked, yielding render. The stock .map()
+        // built every message element in one synchronous loop — a single
+        // main-thread freeze spanning the whole render (~95ms/message on the
+        // pathological 25MB corpus: 51.8s, 95% saturation). Render NEWEST
+        // messages first: with Auto-scroll the user is at the bottom, so the
+        // messages being read paint first and the early chunks materialize
+        // above the fold (which content-visibility makes free). Older chunks
+        // stream in behind them. Renders shorter than one budget window take
+        // the stock path exactly — no yield, no behavior change.
+        const RENDER_TIME_BUDGET_MS = 150;
 
         /** @type {HTMLElement[]} */
         let batch = [];
 
-        for (let offset = 0; offset < messages.length; offset++) {
+        // Fork (P1-3): true only until the first (newest) chunk has been
+        // prepended — the early-scroll gate.
+        let firstChunk = true;
+
+        for (let offset = messages.length - 1; offset >= 0; offset--) {
             const i = startIndex + offset;
             const messageElement = updateMessageElement(messages[offset], { messageId: i });
-            batch.push(messageElement[0]);
+            batch.unshift(messageElement[0]);
 
-            if (batch.length >= RENDER_CHUNK && offset < messages.length - 1) {
-                chatElement.append(batch);
+            if ((performance.now() - t1 > RENDER_TIME_BUDGET_MS || batch.length >= 100) && offset > 0) {
+                // Fork (P1-3): prepending grows the container above the
+                // viewport — capture the offset and restore it, so the
+                // user's reading position is pinned through the insertion
+                // instead of jumping with the growth. (Browser scroll
+                // anchoring is unreliable here: it fires without any JS
+                // scroll call, which is exactly the class of jump the
+                // setter-probe cannot see.)
+                const prevHeight = chatNode.scrollHeight;
+                const prevTop = chatNode.scrollTop;
+                chatElement.prepend(batch);
+                chatNode.scrollTop = prevTop + (chatNode.scrollHeight - prevHeight);
+                if (firstChunk) {
+                    // First (newest) chunk is in the DOM — the user's reading
+                    // position exists. Land them there now. This is a PLACEMENT
+                    // scroll: it legitimately fires while the user is not at the
+                    // bottom, so it passes no respectUserPosition — but it still
+                    // honors the Auto-scroll gate (scrollChatToBottom's first
+                    // line): toggle-off users get no placement scroll and keep
+                    // the browser-default top position, exactly as stock.
+                    // Older chunks materialize above while the render streams.
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    scrollChatToBottom();
+                    firstChunk = false;
+                }
                 batch = [];
-                await new Promise(resolve => requestAnimationFrame(() => resolve()));
+                await (globalThis.scheduler?.yield?.() ?? new Promise(resolve => requestAnimationFrame(() => resolve(void 0))));
             }
         }
 
-        // Flush the remainder — no trailing yield; the post-render passes take over.
+        // Flush the remainder — the oldest messages, prepended at the top.
         if (batch.length > 0) {
-            chatElement.append(batch);
+            chatElement.prepend(batch);
         }
 
-        //The last_mes has been removed, add it to the new last message.
-        chatElement.children('.mes').last().addClass('last_mes');
-
-        applyCharacterTagsToMessageDivs({ mesIds: lodash.range(startIndex, targetChat.length, 1) });
+        // Fork (P1-3): the tag pass over all messages is part of the same
+        // monolith — chunk it with the same budget so the render's tail
+        // doesn't re-freeze the page after the streaming loop finishes.
+        const tagIds = lodash.range(startIndex, targetChat.length, 1);
+        for (let i = 0; i < tagIds.length; i += 100) {
+            applyCharacterTagsToMessageDivs({ mesIds: tagIds.slice(i, i + 100) });
+            if (i + 100 < tagIds.length) {
+                await (globalThis.scheduler?.yield?.() ?? new Promise(resolve => requestAnimationFrame(() => resolve(void 0))));
+            }
+        }
     }
 
     refreshSwipeButtons(false, fade);
@@ -1641,7 +1700,7 @@ export function scrollOnMediaLoad() {
         }
         mediaLoaded++;
         if (mediaLoaded === media.length) {
-            scrollChatToBottom({ waitForFrame: true });
+            scrollChatToBottom({ waitForFrame: true, respectUserPosition: true });
         }
     }
 }
@@ -3046,13 +3105,37 @@ let requestId = null;
  * Scrolls the chat to the bottom if configured to do so.
  * @param {object} [options] Options
  * @param {boolean} [options.waitForFrame] If true, waits for the animation frame before scrolling
+ * @param {boolean} [options.respectUserPosition] If true, check the user's
+ * scroll position at EXECUTION time and skip the scroll (and the estimate
+ * measurement) when they have scrolled away from the bottom — for deferred
+ * (waitForFrame) scrolls whose schedule-time guards cannot see a user who
+ * moved in between. Placement scrolls (initial load positioning) must NOT
+ * set this: they legitimately fire while away from the bottom.
  */
-export function scrollChatToBottom({ waitForFrame } = {}) {
+export function scrollChatToBottom({ waitForFrame, respectUserPosition = false } = {}) {
     if (!power_user.auto_scroll_chat_to_bottom) {
         return;
     }
 
     const doScroll = () => {
+        // Fork (P1-3): execution-time user-position check. Call-site guards
+        // can't cover this function's deferral — a waitForFrame scroll
+        // executes a frame (or longer, under render load) after the caller
+        // ran, and a check that passed at schedule time punts a user who
+        // scrolled away in between (probe-verified: an orphaned rAF
+        // execution with no caller above it in the stack). When set, skip
+        // the scroll AND the estimate measurement (which forces layout of
+        // content-visibility-hidden bottom messages — pointless if we
+        // aren't scrolling to them).
+        if (respectUserPosition) {
+            const node = chatElement[0];
+            const nearBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 10;
+            if (!nearBottom) {
+                requestId = null;
+                return;
+            }
+        }
+
         let position = chatElement[0].scrollHeight;
 
         if (power_user.waifuMode) {
@@ -8142,7 +8225,7 @@ export async function unshallowCharacter(characterId) {
     await getOneCharacter(avatar);
 }
 
-export async function getChat() {
+export async function getChat(loaderHandle = null) {
     try {
         await unshallowCharacter(this_chid);
 
@@ -8195,6 +8278,17 @@ export async function getChat() {
         }
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
+        }
+        // Fork (P1-3): lift the 'chat-load' overlay here, when the caller
+        // passed its handle — data is loaded, and the render below
+        // (getChatResult → printMessages → chunked redisplayChat) is about
+        // to stream. Hiding after `await getChat()` at the call site would
+        // hold the overlay through the ENTIRE render: getChat resolves only
+        // when the render completes. The bookmarks handler's finally remains
+        // the exception net (double-hide is harmless — observed).
+        if (loaderHandle) {
+            await loaderHandle.hide();
+            $('#shadow_select_chat_popup').css('display', 'none');
         }
         await getChatResult();
         // Fork (P1-B, Design B): non-blocking background fill after a tail
@@ -8280,12 +8374,12 @@ function getFirstMessage() {
     return message;
 }
 
-export async function openCharacterChat(file_name) {
+export async function openCharacterChat(file_name, loaderHandle = null) {
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
     await clearChat({ clearData: true });
     characters[this_chid].chat = file_name;
     chat_metadata = {};
-    await getChat();
+    await getChat(loaderHandle);
     $('#selected_chat_pole').val(file_name);
     await createOrEditCharacter(new CustomEvent('newChat'));
 }
