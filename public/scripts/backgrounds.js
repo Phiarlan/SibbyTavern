@@ -199,13 +199,16 @@ function createThumbnailElement(imageData) {
  */
 function applyThumbnailColumns(count) {
     const newCount = Math.max(THUMBNAIL_COLUMNS_MIN, Math.min(count, THUMBNAIL_COLUMNS_MAX));
+    const isEcho = newCount === background_settings.thumbnailColumns; // loadBackgroundSettings echo: clamp + buttons + CSS still apply, save skipped
     background_settings.thumbnailColumns = newCount;
     document.documentElement.style.setProperty('--bg-thumb-columns', newCount.toString());
 
     $('#bg_thumb_zoom_in').prop('disabled', newCount <= THUMBNAIL_COLUMNS_MIN);
     $('#bg_thumb_zoom_out').prop('disabled', newCount >= THUMBNAIL_COLUMNS_MAX);
 
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 export function loadBackgroundSettings(settings) {
@@ -234,6 +237,8 @@ export function loadBackgroundSettings(settings) {
     background_settings.animation = backgroundSettings.animation;
     applyThumbnailColumns(background_settings.thumbnailColumns);
 
+    background_settings.name = backgroundSettings.name;
+    background_settings.url = backgroundSettings.url;
     setBackground(backgroundSettings.name, backgroundSettings.url);
     setFittingClass(backgroundSettings.fitting);
     $('#background_fitting').val(backgroundSettings.fitting);
@@ -1441,9 +1446,12 @@ async function setBackground(bg, url) {
     if (!isChatBackgroundLocked()) {
         $('#bg1').css('background-image', url);
     }
+    const isEcho = bg === background_settings.name && url === background_settings.url; // settings load pre-writes these; a match means nothing changed
     background_settings.name = bg;
     background_settings.url = url;
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 async function delBackground(bg) {
