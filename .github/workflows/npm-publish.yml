@@ -34,6 +34,7 @@ jobs:
       - name: Verify release tag matches package version
         run: test "$(node -p "require('./package.json').version")" = "$PUBLISH_TAG"
       - run: npm ci --omit=dev --ignore-scripts
+    if: github.repository == 'SillyTavern/SillyTavern'
 
   publish-npm:
     needs: build
@@ -49,3 +50,4 @@ jobs:
       - run: npm ci --omit=dev --ignore-scripts
       # https://github.com/npm/cli/issues/9755
       - run: npm publish --allow-directory=all
+    if: github.repository == 'SillyTavern/SillyTavern'
