@@ -203,6 +203,7 @@ async function onPromptForceWordsAutoClick() {
     const ROUNDING = 100;
     extension_settings.memory.promptForceWords = Math.max(1, Math.floor(targetSummaryWords / ROUNDING) * ROUNDING);
     $('#memory_prompt_words_force').val(extension_settings.memory.promptForceWords).trigger('input');
+    saveSettingsDebounced(); // value is already written to settings; the triggered handler's save is now echo-gated
 }
 
 async function onPromptIntervalAutoClick() {
@@ -241,13 +242,17 @@ async function onPromptIntervalAutoClick() {
     extension_settings.memory.promptInterval = Math.max(1, Math.floor(adjustedAverageMessagesPerPrompt / ROUNDING) * ROUNDING);
 
     $('#memory_prompt_interval').val(extension_settings.memory.promptInterval).trigger('input');
+    saveSettingsDebounced(); // value is already written to settings; the triggered handler's save is now echo-gated
 }
 
 function onSummarySourceChange(event) {
     const value = event.target.value;
+    const isEcho = value === extension_settings.memory.source; // loadSettings echo: switch controls, skip the save
     extension_settings.memory.source = value;
     switchSourceControls(value);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function switchSourceControls(value) {
@@ -259,28 +264,40 @@ function switchSourceControls(value) {
 
 function onMemoryFrozenInput() {
     const value = Boolean($(this).prop('checked'));
+    const isEcho = value === extension_settings.memory.memoryFrozen; // loadSettings echo
     extension_settings.memory.memoryFrozen = value;
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemorySkipWIANInput() {
     const value = Boolean($(this).prop('checked'));
+    const isEcho = value === extension_settings.memory.SkipWIAN; // loadSettings echo
     extension_settings.memory.SkipWIAN = value;
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryPromptWordsInput() {
     const value = $(this).val();
+    const isEcho = Number(value) === extension_settings.memory.promptWords; // loadSettings echo: refresh the label, skip the save
     extension_settings.memory.promptWords = Number(value);
     $('#memory_prompt_words_value').text(extension_settings.memory.promptWords);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryPromptIntervalInput() {
     const value = $(this).val();
+    const isEcho = Number(value) === extension_settings.memory.promptInterval; // loadSettings echo: refresh the label, skip the save
     extension_settings.memory.promptInterval = Number(value);
     $('#memory_prompt_interval_value').text(extension_settings.memory.promptInterval);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryPromptRestoreClick() {
@@ -289,29 +306,41 @@ function onMemoryPromptRestoreClick() {
 
 function onMemoryPromptInput() {
     const value = $(this).val();
+    const isEcho = value === extension_settings.memory.prompt; // loadSettings echo
     extension_settings.memory.prompt = value;
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryTemplateInput() {
     const value = $(this).val();
+    const isEcho = value === extension_settings.memory.template; // loadSettings echo: reinsert still runs, save skipped
     extension_settings.memory.template = value;
     reinsertMemory();
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryDepthInput() {
     const value = $(this).val();
+    const isEcho = Number(value) === extension_settings.memory.depth; // loadSettings echo: reinsert still runs, save skipped
     extension_settings.memory.depth = Number(value);
     reinsertMemory();
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryRoleInput() {
     const value = $(this).val();
+    const isEcho = Number(value) === extension_settings.memory.role; // loadSettings echo: reinsert still runs, save skipped
     extension_settings.memory.role = Number(value);
     reinsertMemory();
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryPositionChange(e) {
@@ -323,30 +352,42 @@ function onMemoryPositionChange(e) {
 
 function onMemoryIncludeWIScanInput() {
     const value = !!$(this).prop('checked');
+    const isEcho = value === extension_settings.memory.scan; // loadSettings echo: reinsert still runs, save skipped
     extension_settings.memory.scan = value;
     reinsertMemory();
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMemoryPromptWordsForceInput() {
     const value = $(this).val();
+    const isEcho = Number(value) === extension_settings.memory.promptForceWords; // loadSettings echo: refresh the label, skip the save
     extension_settings.memory.promptForceWords = Number(value);
     $('#memory_prompt_words_force_value').text(extension_settings.memory.promptForceWords);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onOverrideResponseLengthInput() {
     const value = $(this).val();
+    const isEcho = Number(value) === extension_settings.memory.overrideResponseLength; // loadSettings echo: refresh the label, skip the save
     extension_settings.memory.overrideResponseLength = Number(value);
     $('#memory_override_response_length_value').text(extension_settings.memory.overrideResponseLength);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onMaxMessagesPerRequestInput() {
     const value = $(this).val();
+    const isEcho = Number(value) === extension_settings.memory.maxMessagesPerRequest; // loadSettings echo: refresh the label, skip the save
     extension_settings.memory.maxMessagesPerRequest = Number(value);
     $('#memory_max_messages_per_request_value').text(extension_settings.memory.maxMessagesPerRequest);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 /**
@@ -946,8 +987,11 @@ function onMemoryContentInput() {
 
 function onMemoryPromptBuilderInput(e) {
     const value = Number(e.target.value);
+    const isEcho = value === extension_settings.memory.prompt_builder; // loadSettings echo
     extension_settings.memory.prompt_builder = value;
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function reinsertMemory() {
