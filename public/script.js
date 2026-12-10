@@ -461,6 +461,7 @@ export let isChatSaving = false;
 let firstRun = false;
 export let settingsReady = false;
 let settingsSaveBaseline = null;
+export let quickReplyPresets = [];
 let currentVersion = '0.0.0';
 export let displayVersion = 'SillyTavern';
 
@@ -8559,6 +8560,8 @@ export async function getSettings(initLoaderHandle = null) {
     }
 
     const data = await response.json();
+    // before extension activation below, quick-reply reads this during init
+    quickReplyPresets = data.quickReplyPresets ?? [];
     if (data.result != 'file not find' && data.settings) {
         settings = JSON.parse(data.settings);
         if (settings.username !== undefined && settings.username !== '') {
