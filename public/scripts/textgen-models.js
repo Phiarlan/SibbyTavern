@@ -973,7 +973,6 @@ export async function loadFeatherlessModels(data) {
     // Function to populate class selection dropdown
     function populateClassSelection(models) {
         // Clear out stale options from a previous load, keeping the default "All Classes"
-        // (the original never cleared, so options duplicated on every re-render)
         $(classSelect).find('option:not([value=""])').remove();
         const uniqueClasses = [...new Set(models.map(model => model.model_class).filter(Boolean))];  // Get unique class names
         uniqueClasses.sort((a, b) => a.localeCompare(b));
@@ -998,9 +997,8 @@ export async function loadFeatherlessModels(data) {
         const selectedClass = classSelect.value;
         const selectedCategory = categoriesSelect.value;
 
-        // Top/New use their own lists as the base set instead of intersecting
-        // with the default (trending/pinned) list, which produced near-empty
-        // results. Merge metadata in from the default list where available.
+        // Top/New use their own lists as the base set instead of intersecting with the default (trending/pinned) list.
+        // Merge metadata in from the default list where available.
         let baseModels = originalModels;
         if (selectedCategory === 'Top') {
             const top = await fetchFeatherlessStats();

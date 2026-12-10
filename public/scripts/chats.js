@@ -150,9 +150,6 @@ export async function hideChatMessageRange(start, end, unhide, nameFitler = null
     if (!end) end = start;
     const hide = !unhide;
 
-    // Fork (P1-A guard): hiding/unhiding mutates is_system across the range —
-    // the boundary must drop to the range's floor, or a tail save silently
-    // un-hides (re-injecting summarized-away content into every prompt).
     invalidateChatPrefix(start);
 
     for (let messageId = start; messageId <= end; messageId++) {

@@ -129,8 +129,6 @@ export function invalidateAvatarIndex() {
 function rebuildAvatarIndexMap() {
     avatarIndexMap.clear();
     for (let i = 0; i < characters.length; i++) {
-        // first occurrence wins — preserves findIndex/find semantics
-        // (matters for degenerate duplicate avatars like 'none')
         if (!avatarIndexMap.has(characters[i].avatar)) {
             avatarIndexMap.set(characters[i].avatar, i);
         }
@@ -144,7 +142,6 @@ function getCharacterIndexByAvatar(avatar) {
         rebuildAvatarIndexMap();
     }
     let idx = avatarIndexMap.get(avatar);
-    // Backstop: characters was mutated in place without invalidation.
     // Rebuild once and retry so a present member is never silently dropped.
     if (idx !== undefined && (idx >= characters.length || characters[idx]?.avatar !== avatar)) {
         rebuildAvatarIndexMap();

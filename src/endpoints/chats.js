@@ -584,12 +584,8 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
     }
 });
 
-// Fork (P1-A): tail-based save. The client sends only its in-memory tail plus
-// the count of disk messages above it. The server reconstructs the full array
-// and delegates to trySaveChat — inheriting the integrity check, the
-// pre-overwrite snapshot, and the throttled backup pipeline unchanged.
-// offset mismatch (concurrent writer / external edit) → 409 with the actual
-// count; the client adopts it and retries once (append-never-truncate).
+// tail-based save. The client sends only its in-memory tail plus the count of disk messages above it. 
+// The server reconstructs the full array and delegates to trySaveChat.
 router.post('/save-tail', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const handle = request.user.profile.handle;
@@ -611,10 +607,6 @@ router.post('/save-tail', validateAvatarUrlMiddleware, async function (request, 
         const fileData = fs.existsSync(chatFilePath) ? getChatData(chatFilePath) : [];
         const diskCount = fileData.length > 0 ? fileData.length - 1 : 0; // [0] is the on-disk header
 
-        // Fork (P1-A): `offset` is the count of leading disk messages the client
-        // wants KEPT — its in-memory tail replaces everything after them (the
-        // tail is the newer state). The disk must at least contain the prefix;
-        // a smaller count means history was rewritten underneath the client.
         if (offset > diskCount) {
             return response.status(409).send({ error: 'offset', expected: offset, actual: diskCount });
         }
@@ -674,10 +666,6 @@ router.post('/get', validateAvatarUrlMiddleware, async function (request, respon
         const chatFileName = `${String(request.body.file_name)}.jsonl`;
         const chatFilePath = path.join(directoryPath, sanitize(chatFileName));
 
-        // Fork (P1-B): tail mode. A positive `limit` returns only the last N
-        // messages plus the header and total count — the client never
-        // transfers what it won't render. No limit → legacy full-array
-        // response; every existing caller is unaffected.
         const limit = Number(request.body.limit) > 0 ? Math.floor(Number(request.body.limit)) : 0;
         if (limit > 0) {
             return response.send(await readChatTail(chatFilePath, limit));
@@ -691,13 +679,12 @@ router.post('/get', validateAvatarUrlMiddleware, async function (request, respon
 });
 
 /**
- * Fork (P1-B): streams the chat file, keeping only the last `limit` messages.
+ * streams the chat file, keeping only the last `limit` messages.
  * @param {string} chatFilePath The full chat file path.
  * @param {number} limit How many trailing message lines to keep.
  * @returns {Promise<{header: object|null, items: object[], total: number}>}
- * `header` is the parsed first line (chat[0] in the legacy contract).
- * `total` counts message lines only (header excluded), so the client can
- * compute how much history sits above the returned tail.
+ * `header` is the parsed first line (chat[0]).
+ * `total` counts message lines only (header excluded), so the client can compute how much history sits above the returned tail.
  */
 async function readChatTail(chatFilePath, limit) {
     /** @type {object|null} */
@@ -715,15 +702,11 @@ async function readChatTail(chatFilePath, limit) {
         crlfDelay: Infinity,
     });
 
-    // readline re-emits input stream errors; without a listener the emit throws
     rl.on('error', (err) => console.error(`readChatTail stream error: ${err.message}`));
 
     for await (const line of rl) {
         if (line.trim() === '') continue;
         if (!headerSeen) {
-            // Consume the first non-empty line as the header line even when it
-            // fails to parse — a corrupt line 1 would otherwise leave header
-            // null and double-consume the NEXT line as the header.
             headerSeen = true;
             header = tryParse(line) ?? null;
             continue;

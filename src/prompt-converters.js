@@ -772,9 +772,7 @@ export function convertMistralMessages(messages, names) {
             messages[i + 1].role = 'user';
         }
     }
-    // Replay interleaved reasoning as visible content: the bare `reasoning`
-    // field is ignored by the API, and the proxy's request validator rejects
-    // ThinkChunk content.
+    // Replay interleaved reasoning as visible content: the bare `reasoning` field is ignored by the API, and some request validators reject ThinkChunk content.
     embedReasoningInContent(messages);
 
     return messages;
@@ -1402,7 +1400,7 @@ export function embedOpenRouterMedia(messages, { audio = true, video = true } = 
 }
 
 /**
- * Adds a `reasoning_content` field to messages with tool calls for DeepSeek reasoner, and migrates OpenRouter-style bare `reasoning` fields to `reasoning_content`.
+ * Adds a `reasoning_content` field to messages with tool calls for DeepSeek and migrates OpenRouter-style bare `reasoning` fields to `reasoning_content`.
  * This is the input convention read by DeepSeek, Z.AI, and Featherless. OpenRouter reads the bare field natively and is excluded at the call site.
  * @param {object[]} messages Array of messages
  * @returns {void}
@@ -1423,8 +1421,7 @@ export function addReasoningContentToToolCalls(messages) {
         delete message.reasoning;
     }
 
-    // 2. Backfill assistant messages lacking reasoning_content from the nearest neighbor that has one
-    //    (covers split prose/tool messages and post-tool final answers from the same turn)
+    // 2. Backfill assistant messages lacking reasoning_content from the nearest neighbor that has one (covers split prose/tool messages and post-tool final answers from the same turn).
     for (let i = 0; i < messages.length; i++) {
         const message = messages[i];
         if (message.role !== 'assistant' || 'reasoning_content' in message) {
@@ -1451,20 +1448,8 @@ export function addReasoningContentToToolCalls(messages) {
 }
 
 /**
- * Replays interleaved reasoning as visible message content, framed as the
- * assistant's own prior turn (history) rather than a thinking field. Used
- * for providers whose APIs ignore a bare `reasoning` field on input —
- * embedding it in content makes the model treat prior thinking as something
- * it already did, not something to continue. (Field-based replay via
- * `reasoning_content` on GLM-family APIs was observed anchoring the model
- * into re-emitting its plan in a loop; content framing produced progressive
- * turns. Mistral's proxy validator additionally rejects ThinkChunk content,
- * hence plain text chunks there.)
- * Tool-call messages take string content — the standard history shape
- * alongside tool_calls (the client sends no content on these, so in practice
- * this is the reasoning alone). Other messages take text chunks. Prefill
- * messages are skipped: array content on a continuation target is untested,
- * and prefill behavior stays as it was.
+ * Replays interleaved reasoning as visible message content, framed as the assistant's own prior turn (history) rather than a thinking field.
+ * Used for providers whose APIs ignore a bare `reasoning` field on input.
  * @param {object[]} messages Array of messages
  * @returns {void}
  */

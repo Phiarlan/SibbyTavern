@@ -115,11 +115,8 @@ router.post('/get', function (request, response) {
             return response.sendStatus(400);
         }
 
-        // Resolve through the directory listing — the requested name can only
-        // ever address a real file, never a constructed path. No sanitize() on
-        // purpose: names round-trip from the listing itself, and sanitizing
-        // would 404 manually-placed files whose on-disk names differ from
-        // their sanitized form.
+        // Resolve through the directory listing.
+        // No sanitize() on purpose: sanitizing would 404 manually-placed files whose on-disk names differ from their sanitized form.
         const files = fs.readdirSync(settings.folder).filter(x => path.parse(x).ext === settings.extension);
         const file = files.find(x => x.replace(/\.[^/.]+$/, '') === name);
 
@@ -128,7 +125,7 @@ router.post('/get', function (request, response) {
         }
 
         const content = fs.readFileSync(path.join(settings.folder, file), 'utf8');
-        JSON.parse(content); // invalid JSON → 500
+        JSON.parse(content); // invalid JSON -> 500
         return response.send({ name, preset: content });
     } catch (error) {
         console.error(error);

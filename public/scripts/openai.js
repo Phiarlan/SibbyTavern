@@ -7953,10 +7953,6 @@ export function initOpenAI() {
         const pickedByUser = Boolean(event.originalEvent);
         const targetProvider = providerId ?? (pickedByUser && source === chat_completion_sources.CUSTOM ? null : undefined);
         const activeProvider = oai_settings.custom_provider_state?.active?.provider?.id ?? null;
-        // Emit before reconnecting: this event's listener bumps customConnectionRevision to
-        // invalidate status checks from the previous source. Emitting after reconnectOpenAi()
-        // invalidates the auto-connect this handler just started — its response is silently
-        // abandoned, resultCheckStatus() never runs, and the Connect button stays disabled.
         eventSource.emit(event_types.CHATCOMPLETION_SOURCE_CHANGED, oai_settings.chat_completion_source);
         if (targetProvider !== undefined && targetProvider !== activeProvider) {
             // Selecting a setup never connects on its own: the user chooses a key and clicks Connect.

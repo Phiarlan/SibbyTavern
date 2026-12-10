@@ -2723,7 +2723,7 @@ export const originalWIDataKeyMap = {
     'ignoreBudget': 'extensions.ignore_budget',
 };
 
-/** uid → original entry object, keyed on the identity of data.originalData.entries.
+/** uid -> original entry object, keyed on the identity of data.originalData.entries.
  *  Identity keying: a wholesale replacement of the array (editor re-open via the
  *  clone-on-get worldInfoCache, re-import) builds a fresh map automatically.
  *  WeakMap: the cache can never leak into a serialized save.
@@ -2788,8 +2788,6 @@ export function setWIOriginalDataValue(data, uid, key, value) {
         let originalEntry = getOriginalEntryMap(data).get(uid);
 
         if (!originalEntry) {
-            // Backstop: a miss means the map went stale (an entry added to originalData.entries without invalidation.
-            // No such site exists in this module, but the function is exported and extensions mutate state).
             // Linear-find once with the original strict semantics, then heal the map so later lookups are O(1) again.
             originalEntry = data.originalData.entries.find(x => x.uid === uid);
             if (originalEntry) getOriginalEntryMap(data).set(uid, originalEntry);
@@ -2817,8 +2815,6 @@ export function deleteWIOriginalDataValue(data, uid) {
 
         if (originalIndex >= 0) {
             data.originalData.entries.splice(originalIndex, 1);
-            // splice mutates in place (identity preserved), so the identity-keyed cache must be dropped manually — otherwise a
-            // later lookup for this uid would hit the detached entry.
             invalidateOriginalEntryMap(data);
         }
     }

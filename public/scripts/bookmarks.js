@@ -713,19 +713,9 @@ export function initBookmarks() {
             if (selected_group) {
                 await openGroupChat(selected_group, fileName);
             } else {
-                // Fork (P1-3): pass the loader handle so openCharacterChat can
-                // lift the overlay at getChat's completion — the chunked render
-                // then streams visibly — instead of holding it for the full
-                // chain (fetch → fill → render → post-save).
                 await openCharacterChat(fileName, loaderHandle);
             }
         } finally {
-            // Fork (P1-3): openCharacterChat may have already lifted the loader.
-            // The second hide must not break the chain — a throwing or hung
-            // re-hide would prevent the pane-close below — so guard it: race a
-            // short timeout (hang protection) and swallow errors (throw
-            // protection). The first hide did the real work; this is only the
-            // exception safety net for failures BEFORE the early lift.
             try {
                 await Promise.race([
                     loaderHandle.hide(),

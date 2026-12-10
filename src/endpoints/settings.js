@@ -242,14 +242,13 @@ router.post('/get', (request, response) => {
         const savedSettings = JSON.parse(settings);
         const selectedPresetIndex = openai_setting_names.indexOf(savedSettings?.oai_settings?.preset_settings_openai);
         if (selectedPresetIndex !== -1) {
-            // Resolve the file through the readdir listing — never construct a path
-            // from the settings-stored name.
+            // Resolve the file through the readdir listing
             const selectedFile = fs.readFileSync(path.join(request.user.directories.openAI_Settings, openaiPresetFiles[selectedPresetIndex]), 'utf8');
-            JSON.parse(selectedFile); // validate — an invalid file ships as not-loaded
+            JSON.parse(selectedFile);
             openai_settings[selectedPresetIndex] = selectedFile;
         }
     } catch {
-        // Settings unreadable or selected preset invalid — ship names only.
+        // Settings unreadable or selected preset invalid
     }
 
     // TextGenerationWebUI Settings

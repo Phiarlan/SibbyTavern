@@ -413,16 +413,15 @@ export let name2 = systemUserName;
 /** @type {ChatMessage[]} */
 export let chat = [];
 /**
- * Fork (P1-A/P1-B): number of messages that exist on disk ABOVE the
- * in-memory chat (tail-mode load). 0 = the in-memory chat is the whole
- * chat (legacy full load, or the floor has been lifted).
+ * Number of messages that exist on disk ABOVE the in-memory chat (tail-mode load). 
+ * 0 = the in-memory chat is the whole chat (legacy full load, or the floor has been lifted).
  * @type {number}
  */
 let chatPrefixCount = 0;
 
 /**
- * Fork (P1-A): lowest absolute message index mutated since the last save
- * serialization — the in-flight-save clamp for boundary recovery.
+ * Lowest absolute message index mutated since the last save serialization.
+ * The in-flight-save clamp for boundary recovery.
  * @type {number}
  */
 let chatDirtyFloor = Number.MAX_SAFE_INTEGER;
@@ -433,20 +432,10 @@ export function invalidateChatPrefix(index) {
     if (chatMemoryIsFull) {
         chatPrefixCount = Math.min(chatPrefixCount, index);
     }
-    // While memory is tail-only, guards are deliberately inert: indices in
-    // that window are tail-relative (clamping with them corrupts the offset
-    // and truncates the file), and tail mutations ride the whole-tail save
-    // by construction. The disk prefix cannot be mutated from a tail-only
-    // view — the messages aren't in memory.
 }
 
 /**
- * Fork (P1-B, Design B): whether the in-memory chat holds the FULL chat
- * (true — post background-fill, full load, or empty) or only the tail
- * (false — between tail load and fill completion). With chatPrefixCount,
- * this defines the save boundary's meaning: boundary > 0 + full memory =
- * disk-identical prefix sits INSIDE memory; boundary > 0 + tail-only =
- * prefix exists only on disk.
+ * Whether the in-memory chat holds the FULL chat or only the tail.
  * @type {boolean}
  */
 let chatMemoryIsFull = false;
@@ -1486,9 +1475,6 @@ export async function showMoreMessages(messagesToLoad = null) {
     if (isNaN(messageId)) {
         messageId = getLastMessageId() + 1;
     }
-    // Fork (P1-B, Design B): floor-hit — only while memory is still tail-only
-    // (fill in flight or failed). The fill merges and remaps in one block;
-    // here we only shift this function's view of the first displayed id.
     if (!chatMemoryIsFull && chatPrefixCount > 0 && messageId === 0) {
         await ensureFullChatLoaded().catch(() => { });
         if (chatMemoryIsFull) {
@@ -1516,7 +1502,7 @@ export async function showMoreMessages(messagesToLoad = null) {
 
     refreshSwipeButtons();
 
-    // Fork (P1-B, Design B): exhausted only when the FULL chat is in memory.
+    // exhausted only when the FULL chat is in memory.
     if (firstId === 0 && (chatMemoryIsFull || chatPrefixCount === 0)) {
         showMoreButton.remove();
     }
@@ -1534,9 +1520,6 @@ export async function printMessages() {
     let startIndex = 0;
     let count = power_user.chat_truncation || Number.MAX_SAFE_INTEGER;
 
-    // Fork (P1-B): the show-more button is also needed when the in-memory
-    // chat is a tail of a larger on-disk chat — display == memory size, so
-    // the stock length check can't see the disk prefix above it.
     if (chat.length > count || (!chatMemoryIsFull && chatPrefixCount > 0)) {
         startIndex = chat.length > count ? chat.length - count : 0;
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
@@ -1562,10 +1545,6 @@ export async function printMessages() {
         chatNode.scrollTop = anchorEl.offsetTop - anchorOffset;
     }
 
-    // Fork (P1-3): settle-scroll, guarded at EXECUTION time inside
-    // scrollChatToBottom (respectUserPosition) — the deferred rAF can fire
-    // after the user has scrolled away, which a schedule-time check
-    // (the previous call-site guard) cannot see.
     scrollChatToBottom({ waitForFrame: true, respectUserPosition: true });
     delay(debounce_timeout.short).then(() => scrollOnMediaLoad());
 }
@@ -1586,30 +1565,20 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
 
     const t1 = performance.now();
 
-    // Fork (P1-3): the scroll-anchor compensation in the yield block reads
-    // the chat container's geometry directly (plain DOM property reads —
-    // no jQuery object churn).
+    // scroll-anchor compensation in the yield block reads the chat container's geometry directly.
     const chatNode = chatElement[0];
 
     const messages = targetChat.slice(startIndex);
 
     if (messages.length > 0) {
-        // Fork (P1-3): bottom-up, chunked, yielding render. The stock .map()
-        // built every message element in one synchronous loop — a single
-        // main-thread freeze spanning the whole render (~95ms/message on the
-        // pathological 25MB corpus: 51.8s, 95% saturation). Render NEWEST
-        // messages first: with Auto-scroll the user is at the bottom, so the
-        // messages being read paint first and the early chunks materialize
-        // above the fold (which content-visibility makes free). Older chunks
-        // stream in behind them. Renders shorter than one budget window take
-        // the stock path exactly — no yield, no behavior change.
+        // bottom-up, chunked, yielding render.
+        // Render NEWEST messages first.
         const RENDER_TIME_BUDGET_MS = 150;
 
         /** @type {HTMLElement[]} */
         let batch = [];
 
-        // Fork (P1-3): true only until the first (newest) chunk has been
-        // prepended — the early-scroll gate.
+        // true only until the first (newest) chunk has been prepended
         let firstChunk = true;
 
         for (let offset = messages.length - 1; offset >= 0; offset--) {
@@ -1618,26 +1587,11 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
             batch.unshift(messageElement[0]);
 
             if ((performance.now() - t1 > RENDER_TIME_BUDGET_MS || batch.length >= 100) && offset > 0) {
-                // Fork (P1-3): prepending grows the container above the
-                // viewport — capture the offset and restore it, so the
-                // user's reading position is pinned through the insertion
-                // instead of jumping with the growth. (Browser scroll
-                // anchoring is unreliable here: it fires without any JS
-                // scroll call, which is exactly the class of jump the
-                // setter-probe cannot see.)
                 const prevHeight = chatNode.scrollHeight;
                 const prevTop = chatNode.scrollTop;
                 chatElement.prepend(batch);
                 chatNode.scrollTop = prevTop + (chatNode.scrollHeight - prevHeight);
                 if (firstChunk) {
-                    // First (newest) chunk is in the DOM — the user's reading
-                    // position exists. Land them there now. This is a PLACEMENT
-                    // scroll: it legitimately fires while the user is not at the
-                    // bottom, so it passes no respectUserPosition — but it still
-                    // honors the Auto-scroll gate (scrollChatToBottom's first
-                    // line): toggle-off users get no placement scroll and keep
-                    // the browser-default top position, exactly as stock.
-                    // Older chunks materialize above while the render streams.
                     await new Promise(resolve => setTimeout(resolve, 0));
                     scrollChatToBottom();
                     firstChunk = false;
@@ -1647,14 +1601,10 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
             }
         }
 
-        // Flush the remainder — the oldest messages, prepended at the top.
         if (batch.length > 0) {
             chatElement.prepend(batch);
         }
 
-        // Fork (P1-3): the tag pass over all messages is part of the same
-        // monolith — chunk it with the same budget so the render's tail
-        // doesn't re-freeze the page after the streaming loop finishes.
         const tagIds = lodash.range(startIndex, targetChat.length, 1);
         for (let i = 0; i < tagIds.length; i += 100) {
             applyCharacterTagsToMessageDivs({ mesIds: tagIds.slice(i, i + 100) });
@@ -1777,7 +1727,7 @@ function getMessageDeletionStartId(id, deleteToolCalls = true) {
  * @param {boolean} [deleteToolCalls=true] Whether to delete preceding tool-call messages.
  */
 export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfirmation = false, deleteToolCalls = true) {
-    // Fork (P1-A guard): deleting at/below the boundary invalidates it.
+    // deleting at/below the boundary invalidates it.
     invalidateChatPrefix(id);
     const canDeleteSwipe = swipeDeletionIndex !== undefined && swipeDeletionIndex !== null;
     if (canDeleteSwipe) {
@@ -1817,10 +1767,6 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
     }
 
     const firstMessageId = getMessageDeletionStartId(id, deleteToolCalls);
-    // Fork (P1-A guard): the deletion range extends DOWN to firstMessageId
-    // (tool-call chains delete the whole preceding chain). The boundary must
-    // drop to the range's floor — otherwise the disk-identical prefix would
-    // resurrect the deleted range on the next tail save.
     invalidateChatPrefix(firstMessageId);
     const messageIds = Array.from({ length: id - firstMessageId + 1 }, (_, index) => id - index);
 
@@ -1987,7 +1933,7 @@ function wrapCollapsibleCodeBlocks(html, messageId = -1) {
     return doc.body.innerHTML;
 }
 
-// Delegated toggle — survives re-renders, works on old messages too
+// Delegated toggle. Survives re-renders, works on old messages too
 $(document).on('click', '.st-codeblock-header', function () {
     const $block = $(this).closest('.st-codeblock');
     const collapsed = $block.attr('data-collapsed') === 'true';
@@ -2012,8 +1958,7 @@ function setAllCodeBlocksCollapsed(collapsed) {
     return $blocks.length;
 }
 
-// --- Slash commands: registered defensively. If anything here fails, we log
-// --- a warning and carry on. This can never prevent the page from loading.
+// Slash commands: registered defensively.
 (async () => {
     const collapseCallback = async () => {
         const count = setAllCodeBlocksCollapsed(true);
@@ -2033,13 +1978,11 @@ function setAllCodeBlocksCollapsed(collapsed) {
     try {
         let register;
         try {
-            // Newer builds: the parser lives in its own module
             const { SlashCommandParser } = await import('./scripts/slash-commands/SlashCommandParser.js');
             const { SlashCommand } = await import('./scripts/slash-commands/SlashCommand.js');
             register = (name, callback, helpString) => SlashCommandParser.addCommandObject(
                 SlashCommand.fromProps({ name, callback, helpString }));
         } catch {
-            // Older builds: everything lives in scripts/slash-commands.js
             const mod = await import('./scripts/slash-commands.js');
             const parser = mod.SlashCommandParser ?? mod.parser;
             if (parser?.addCommand) {
@@ -2920,11 +2863,8 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
         }
     }
 
-    // perf(P0-3): per-message height estimate for content-visibility, so the
-    // scrollbar's geometry matches reality before offscreen messages render.
+    // per-message height estimate for content-visibility, so the scrollbar's geometry matches reality before offscreen messages render.
     // Rough model: ~70 chars/line at chat width, ~21px line height, +48px chrome.
-    // Inline value overrides the CSS var fallback; harmless when CV is inactive.
-    // Covers both branches: new messages and swipe updates (content changed).
     const estHeight = Math.min(150000, Math.max(60, Math.ceil(String(mes?.mes ?? '').length / 70) * 21 + 48));
     $(messageElement).css('contain-intrinsic-size', `auto ${estHeight}px`);
 
@@ -3107,12 +3047,7 @@ let requestId = null;
  * Scrolls the chat to the bottom if configured to do so.
  * @param {object} [options] Options
  * @param {boolean} [options.waitForFrame] If true, waits for the animation frame before scrolling
- * @param {boolean} [options.respectUserPosition] If true, check the user's
- * scroll position at EXECUTION time and skip the scroll (and the estimate
- * measurement) when they have scrolled away from the bottom — for deferred
- * (waitForFrame) scrolls whose schedule-time guards cannot see a user who
- * moved in between. Placement scrolls (initial load positioning) must NOT
- * set this: they legitimately fire while away from the bottom.
+ * @param {boolean} [options.respectUserPosition] If true, check scroll position at EXECUTION time and skip the scroll
  */
 export function scrollChatToBottom({ waitForFrame, respectUserPosition = false } = {}) {
     if (!power_user.auto_scroll_chat_to_bottom) {
@@ -3120,15 +3055,6 @@ export function scrollChatToBottom({ waitForFrame, respectUserPosition = false }
     }
 
     const doScroll = () => {
-        // Fork (P1-3): execution-time user-position check. Call-site guards
-        // can't cover this function's deferral — a waitForFrame scroll
-        // executes a frame (or longer, under render load) after the caller
-        // ran, and a check that passed at schedule time punts a user who
-        // scrolled away in between (probe-verified: an orphaned rAF
-        // execution with no caller above it in the stack). When set, skip
-        // the scroll AND the estimate measurement (which forces layout of
-        // content-visibility-hidden bottom messages — pointless if we
-        // aren't scrolling to them).
         if (respectUserPosition) {
             const node = chatElement[0];
             const nearBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 10;
@@ -3149,14 +3075,7 @@ export function scrollChatToBottom({ waitForFrame, respectUserPosition = false }
         }
 
         chatElement.scrollTop(position);
-        // perf(P0-3): measure the real average height of the bottom (on-screen)
-        // messages and publish it as the content-visibility size estimate, so
-        // the scrollbar doesn't jitter as estimates are replaced by real heights.
-        // Only the last few messages are measured: reading geometry on offscreen
-        // content-visibility elements forces their layout, which would defeat
-        // the optimization. The bottom messages are on-screen after the scroll,
-        // so their heights are already real. Runs inside the existing rAF so no
-        // second frame callback is scheduled.
+        // measures the real average height of the bottom (on-screen) messages
         const all = chatElement[0].querySelectorAll('.mes');
 
         const sample = Math.min(10, all.length);
@@ -3463,9 +3382,6 @@ export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
  * @returns {Promise<string>} Generated text. If using structured output, will contain a serialized JSON object.
  */
 export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = false, skipWIAN = false, quietImage = null, quietName = null, responseLength = null, forceChId = null, jsonSchema = null, removeReasoning = true, trimToSentence = false } = {}) {
-    // Fork (P1-B, Design B): guarantee full-chat memory before building
-    // history — the prompt must be bounded by the context budget, not by
-    // what was rendered. A failed fill degrades loudly, not silently.
     try {
         await ensureFullChatLoaded();
     } catch {
@@ -4701,9 +4617,6 @@ function removeLastMessage() {
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
 export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0 } = {}, dryRun = false) {
-    // Fork (P1-B, Design B): guarantee full-chat memory before building
-    // history — the prompt must be bounded by the context budget, not by
-    // what was rendered. A failed fill degrades loudly, not silently.
     try {
         await ensureFullChatLoaded();
     } catch {
@@ -7803,16 +7716,7 @@ export function saveChatDebounced() {
 }
 
 /**
- * Fork (P1-B, Design B): background full-chat fill. Merges the disk prefix
- * above the in-memory tail so the prompt builder, extensions, and absolute-id
- * flows see the complete chat (stock semantics) — while PRESERVING the save
- * boundary, so tail saves stay ~900KB. Single-flight: concurrent callers
- * await the same promise. No-op when memory is already full.
- *
- * The merge + mesid remap + editor-state shift run as ONE synchronous block —
- * JS run-to-completion means no observer or handler can see the intermediate
- * state, and any mutation before the block is captured in the tail snapshot
- * while any mutation after it targets already-shifted indices.
+ * background full-chat fill
  * @returns {Promise<void>}
  */
 let chatFillInFlight = null;
@@ -7840,17 +7744,13 @@ function ensureFullChatLoaded() {
                 const diskMessages = data.slice(1); // [0] is the header line
                 const prefix = diskMessages.slice(0, chatPrefixCount);
                 if (prefix.length < chatPrefixCount) {
-                    // Disk shrank below the boundary (external rewrite) — keep
-                    // what exists; the in-memory tail remains the newer state.
                     chatPrefixCount = prefix.length;
                 }
                 const inMemoryTail = chat.slice();
 
-                // ── One synchronous block: merge, remap, shift ──
                 chat.splice(0, chat.length, ...prefix, ...inMemoryTail);
                 chatMemoryIsFull = true;
-                // Fresh disk-consistent state: tail-relative watermark entries
-                // from the pre-fill window are void.
+                // Fresh disk-consistent state: tail-relative watermark entries from the pre-fill window are void.
                 chatDirtyFloor = Number.MAX_SAFE_INTEGER;
 
                 chatElement.children('.mes').each(function () {
@@ -7858,19 +7758,15 @@ function ensureFullChatLoaded() {
                     const old = Number(mesAttr);
                     if (mesAttr !== undefined && !Number.isNaN(old)) {
                         $(this).attr('mesid', String(prefix.length + old));
-                        // Label rides the remap — render-time text, stale otherwise.
                         $(this).find('.mesIDDisplay').first().text('#' + (prefix.length + old));
                     }
                 });
 
-                // The open editor's target must follow the shift, or the next
-                // messageEditDone writes to a prefix message.
                 if (this_edit_mes_id !== undefined && this_edit_mes_id >= 0) {
                     this_edit_mes_id += prefix.length;
                 }
-                // ── end synchronous block ──
             } else {
-                // Empty/missing file — nothing to merge; memory is the chat.
+                // Empty/missing file - nothing to merge; memory is the chat.
                 chatMemoryIsFull = true;
             }
         } finally {
@@ -7881,10 +7777,7 @@ function ensureFullChatLoaded() {
 }
 
 /**
- * Fork (P1-A): shared failure handling for both save paths. Non-integrity
- * errors throw (caller's catch shows the toastr). Integrity errors show the
- * overwrite popup; confirmed → force-retry, declined → page reload.
- * Mirrors the original inline flow in saveChat exactly.
+ * shared failure handling for both save paths.
  * @param {Response} result
  * @param {object} options
  * @returns {Promise<void>}
@@ -7950,10 +7843,7 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
 
     characters[this_chid].date_last_chat = Date.now();
 
-    // Fork (P1-A): tail saving activates whenever a save boundary exists
-    // (disk-identical prefix above it). Memory may be tail-only (pre-fill) or
-    // full (post-fill) — the lines computation below handles both. Snapshot
-    // saves (mesId/chatData) can't be expressed as a tail and need full memory.
+    // tail saving activates whenever a save boundary exists
     const canTailSave = chatPrefixCount > 0 && mesId === undefined && chatData === undefined;
 
     try {
@@ -7974,20 +7864,10 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
             character_name: 'unused',
         };
 
-        // Fork (P1-A, recovery): the watermark covers mutations from
-        // serialization onward — anything earlier is already reflected in
-        // trimmedChat above (or has dropped the boundary via the guards).
-        // Reset ONCE, before any fetch: a per-attempt reset would lose
-        // mutations that landed during a 409-retried first attempt.
         chatDirtyFloor = Number.MAX_SAFE_INTEGER;
 
-        // Fork (P1-A): tail fast path — one retry on offset conflict.
         if (canTailSave) {
             for (let attempt = 0; attempt < 2; attempt++) {
-                // Boundary-aware lines: memory[0]'s absolute index is the
-                // boundary itself when tail-only, or 0 when full. Either way
-                // the server keeps `offset` disk messages and receives
-                // everything above it — no duplication in either state.
                 const memoryStart = chatMemoryIsFull ? 0 : chatPrefixCount;
                 const lines = trimmedChat.slice(chatPrefixCount - memoryStart);
 
@@ -8008,11 +7888,6 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
                 const result = await fetch('/api/chats/save-tail', saveChatRequest);
 
                 if (result.ok) {
-                    // Recovery: the server now holds [0..offset) + lines —
-                    // everything it wrote is disk-identical to memory. Raise the
-                    // boundary to cover it, clamped by in-flight mutations, and
-                    // only when memory is full (the fill's merge math requires
-                    // the tail-only boundary to keep its load-time meaning).
                     if (chatMemoryIsFull) {
                         chatPrefixCount = Math.max(chatPrefixCount, Math.min(chatPrefixCount + lines.length, chatDirtyFloor));
                     }
@@ -8022,24 +7897,18 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
                 if (result.status === 409) {
                     const conflict = await result.json().catch(() => null);
                     if (attempt === 0 && Number.isInteger(conflict?.actual) && conflict.actual >= 0) {
-                        // Disk is authoritative for the prefix: adopt its count and
-                        // retry once. Append-never-truncate — the resent tail rides
-                        // after whatever the disk now holds.
                         chatPrefixCount = conflict.actual;
                         continue;
                     }
-                    // Unresolvable conflict. A full save would write only memory over
-                    // the file — the data-loss trap — so fail loudly.
                     toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved (tail offset conflict)`);
                     console.error('save-tail offset conflict could not be resolved', conflict);
                     return;
                 }
 
-                // Integrity and other failures: same handling as the full path.
                 await handleIntegrityFailure(result, { chatName, withMetadata, mesId, force });
                 return;
             }
-            return; // the second attempt's outcome was handled inside the loop
+            return;
         }
 
         const saveChatRequest = await compressRequest({
@@ -8057,10 +7926,6 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         const result = await fetch('/api/chats/save', saveChatRequest);
 
         if (result.ok) {
-            // A plain full save wrote the entire chat — memory is disk-identical up
-            // to the in-flight mutation floor, so the boundary can rise and the NEXT
-            // save becomes a tail save. Snapshot saves (mesId/chatData) deliberately
-            // truncate and keep the boundary at 0.
             chatPrefixCount = (mesId === undefined && chatData === undefined)
                 ? Math.min(trimmedChat.length, chatDirtyFloor)
                 : 0;
@@ -8231,9 +8096,6 @@ export async function getChat(loaderHandle = null) {
     try {
         await unshallowCharacter(this_chid);
 
-        // Fork (P1-B): request only the tail when a finite Messages-to-Load is
-        // configured. chat_truncation 0/undefined = unlimited → no limit sent →
-        // legacy full-array load, byte-identical to stock behavior.
         const truncationLimit = Number(power_user.chat_truncation) || 0;
         const requestBody = {
             ch_name: characters[this_chid].name,
@@ -8265,7 +8127,6 @@ export async function getChat(loaderHandle = null) {
             chatPrefixCount = 0;
             chatMemoryIsFull = true;
         } else if (data && typeof data === 'object' && Array.isArray(data.items)) {
-            // Fork (P1-B): tail envelope — header + the last `limit` messages + total.
             chat_metadata = data.header?.chat_metadata ?? {};
             chat.splice(0, chat.length, ...data.items);
             chat.forEach(ensureMessageMediaIsArray);
@@ -8281,23 +8142,11 @@ export async function getChat(loaderHandle = null) {
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
         }
-        // Fork (P1-3): lift the 'chat-load' overlay here, when the caller
-        // passed its handle — data is loaded, and the render below
-        // (getChatResult → printMessages → chunked redisplayChat) is about
-        // to stream. Hiding after `await getChat()` at the call site would
-        // hold the overlay through the ENTIRE render: getChat resolves only
-        // when the render completes. The bookmarks handler's finally remains
-        // the exception net (double-hide is harmless — observed).
         if (loaderHandle) {
             await loaderHandle.hide();
             $('#shadow_select_chat_popup').css('display', 'none');
         }
         await getChatResult();
-        // Fork (P1-B, Design B): non-blocking background fill after a tail
-        // load (memory tail-only + disk prefix above it). Render is complete;
-        // this restores full-chat memory (prompt builder, extensions,
-        // absolute-id flows) while preserving the save boundary. Failures are
-        // loud and retried on next attempt.
         if (!chatMemoryIsFull && chatPrefixCount > 0) {
             ensureFullChatLoaded().catch((err) => console.error('Background chat fill failed.', err));
         }
@@ -8671,8 +8520,7 @@ export async function getSettings(initLoaderHandle = null) {
             $('#extensions_api_key').attr('disabled', 'disabled');
         }
 
-        // Echo-gate baseline: captured BEFORE the firstRun flip so the
-        // onboarding transition (true -> false) diffs and persists.
+        // Echo-gate baseline
         settingsSaveBaseline = JSON.stringify(buildSettingsPayload());
 
         firstRun = !!settings.firstRun;
@@ -9011,8 +8859,6 @@ async function messageEditCancel(messageId = this_edit_mes_id) {
  * @returns {Promise<boolean>} True if the messages were moved, false otherwise
  */
 async function messageEditMove(sourceId, targetId) {
-    // Fork (P1-A guard): moving a message at/below the boundary rewrites the
-    // prefix's arrangement — invalidate down to the lower of the two indices.
     invalidateChatPrefix(sourceId);
     invalidateChatPrefix(targetId);
     if (is_send_press) {
@@ -9059,7 +8905,6 @@ async function messageEditMove(sourceId, targetId) {
 }
 
 async function messageEditDone(div) {
-    // Fork (P1-A guard): editing at/below the boundary invalidates it.
     invalidateChatPrefix(this_edit_mes_id);
     if (!(this_edit_mes_id >= 0)) {
         console.trace('this_edit_mes_id cannot be blank when calling messageEditDone.');
@@ -10660,9 +10505,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
     const mesId = Number(forceMesId ?? event?.currentTarget?.closest('.mes')?.getAttribute('mesid') ?? messageIndex ?? chat.length - 1);
 
-    // Fork (P1-A guard): swiping mutates chat[mesId] data (swipe_id, swipes,
-    // swipe_info, cleared extras). A swipe at/below the boundary invalidates
-    // the disk-identical prefix claim above it.
     invalidateChatPrefix(mesId);
 
     if ([SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {

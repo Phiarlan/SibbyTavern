@@ -6510,7 +6510,7 @@ body:not(.movingUI) .drawer-content.maximized {
     }
 }
 
-/* perf: skip layout/paint for offscreen chat messages during chat load only.
+/* skip layout/paint for offscreen chat messages during chat load only.
    .mes-cv is applied for the initial render and removed once loading settles,
    so steady-state scrolling uses real heights (no scrollbar jitter from
    estimate corrections). */
