@@ -109,7 +109,7 @@
         },
         "qs": "6.17.1"
     },
-    "name": "sillytavern",
+    "name": "sibbytavern",
     "type": "module",
     "license": "AGPL-3.0",
     "repository": {
@@ -132,7 +132,7 @@
         "plugins:install": "node plugins install"
     },
     "bin": {
-        "sillytavern": "./src/server-global.js"
+        "sibbytavern": "./src/server-global.js"
     },
     "rules": {
         "no-path-concat": "off",
