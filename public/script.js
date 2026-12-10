@@ -460,6 +460,7 @@ let importFlashTimeout;
 export let isChatSaving = false;
 let firstRun = false;
 export let settingsReady = false;
+let settingsSaveBaseline = null;
 let currentVersion = '0.0.0';
 export let displayVersion = 'SillyTavern';
 
@@ -8667,6 +8668,10 @@ export async function getSettings(initLoaderHandle = null) {
             $('#extensions_api_key').attr('disabled', 'disabled');
         }
 
+        // Echo-gate baseline: captured BEFORE the firstRun flip so the
+        // onboarding transition (true -> false) diffs and persists.
+        settingsSaveBaseline = JSON.stringify(buildSettingsPayload());
+
         firstRun = !!settings.firstRun;
 
         if (firstRun) {
@@ -8680,27 +8685,8 @@ export async function getSettings(initLoaderHandle = null) {
     await eventSource.emit(event_types.SETTINGS_LOADED);
 }
 
-//MARK: saveSettings()
-export async function saveSettings(loopCounter = 0) {
-    if (deferSettingsSaveForCustomConnection()) return;
-    if (!settingsReady) {
-        console.warn('Settings not ready, scheduling another save');
-        saveSettingsDebounced();
-        return;
-    }
-
-    const MAX_RETRIES = 3;
-    if (TempResponseLength.isCustomized()) {
-        if (loopCounter < MAX_RETRIES) {
-            console.warn('Response length is currently being overridden, scheduling another save');
-            saveSettingsDebounced(++loopCounter);
-            return;
-        }
-        console.error('Response length is currently being overridden, but the save loop has reached the maximum number of retries');
-        TempResponseLength.restore(null);
-    }
-
-    const payload = {
+function buildSettingsPayload() {
+    return {
         firstRun: firstRun,
         accountStorage: accountStorage.getState(),
         currentVersion: currentVersion,
@@ -8726,12 +8712,42 @@ export async function saveSettings(loopCounter = 0) {
         proxies: proxies,
         selected_proxy: selected_proxy,
     };
+}
+
+//MARK: saveSettings()
+export async function saveSettings(loopCounter = 0) {
+    if (deferSettingsSaveForCustomConnection()) return;
+    if (!settingsReady) {
+        console.warn('Settings not ready, scheduling another save');
+        saveSettingsDebounced();
+        return;
+    }
+
+    const MAX_RETRIES = 3;
+    if (TempResponseLength.isCustomized()) {
+        if (loopCounter < MAX_RETRIES) {
+            console.warn('Response length is currently being overridden, scheduling another save');
+            saveSettingsDebounced(++loopCounter);
+            return;
+        }
+        console.error('Response length is currently being overridden, but the save loop has reached the maximum number of retries');
+        TempResponseLength.restore(null);
+    }
+
+    const payload = buildSettingsPayload();
+    const serializedPayload = JSON.stringify(payload);
+
+    // Echo gate: skip the save when the payload is byte-identical to the last persisted state.
+    if (settingsSaveBaseline !== null && serializedPayload === settingsSaveBaseline) {
+        console.debug('Settings unchanged since load, skipping save');
+        return;
+    }
 
     try {
         const saveSettingsRequest = await compressRequest({
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify(payload),
+            body: serializedPayload,
             cache: 'no-cache',
         });
         const result = await fetch('/api/settings/save', saveSettingsRequest);
@@ -8741,6 +8757,7 @@ export async function saveSettings(loopCounter = 0) {
         }
 
         settings = payload;
+        settingsSaveBaseline = serializedPayload;
         await eventSource.emit(event_types.SETTINGS_UPDATED);
     } catch (error) {
         console.error('Error saving settings:', error);
