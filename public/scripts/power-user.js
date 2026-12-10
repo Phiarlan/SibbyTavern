@@ -2036,6 +2036,8 @@ async function loadContextSettings() {
             if (typeof control.defaultValue === 'number') {
                 value = Number(value);
             }
+            const store = control.isGlobalSetting ? power_user : power_user.context;
+            const isEcho = value === store[control.property];
             if (control.isGlobalSetting) {
                 power_user[control.property] = value;
             } else {
@@ -2045,7 +2047,9 @@ async function loadContextSettings() {
             if (!CSS.supports('field-sizing', 'content') && $(this).is('textarea')) {
                 await resetScrollHeight($(this));
             }
-            saveSettingsDebounced();
+            if (!isEcho) {
+                saveSettingsDebounced();
+            }
         });
 
         if (control.trigger) {
