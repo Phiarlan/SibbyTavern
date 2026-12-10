@@ -101,3 +101,37 @@ router.post('/restore', function (request, response) {
         return response.sendStatus(500);
     }
 });
+
+router.post('/get', function (request, response) {
+    try {
+        const name = typeof request.body.name === 'string' ? request.body.name : '';
+        if (!name) {
+            return response.sendStatus(400);
+        }
+
+        const settings = getPresetSettingsByAPI(request.body.apiId, request.user.directories);
+
+        if (!settings.folder) {
+            return response.sendStatus(400);
+        }
+
+        // Resolve through the directory listing — the requested name can only
+        // ever address a real file, never a constructed path. No sanitize() on
+        // purpose: names round-trip from the listing itself, and sanitizing
+        // would 404 manually-placed files whose on-disk names differ from
+        // their sanitized form.
+        const files = fs.readdirSync(settings.folder).filter(x => path.parse(x).ext === settings.extension);
+        const file = files.find(x => x.replace(/\.[^/.]+$/, '') === name);
+
+        if (!file) {
+            return response.sendStatus(404);
+        }
+
+        const content = fs.readFileSync(path.join(settings.folder, file), 'utf8');
+        JSON.parse(content); // invalid JSON → 500
+        return response.send({ name, preset: content });
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});

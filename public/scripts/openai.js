@@ -5027,7 +5027,7 @@ async function saveOpenAIPreset(name, settings, triggerUi = true) {
         if (Object.keys(openai_setting_names).includes(data.name)) {
             oai_settings.preset_settings_openai = data.name;
             const value = openai_setting_names[data.name];
-            Object.assign(openai_settings[value], presetBody);
+            openai_settings[value] = Object.assign(openai_settings[value] ?? {}, presetBody);
             $(`#settings_preset_openai option[value="${value}"]`).prop('selected', true);
             if (triggerUi) $('#settings_preset_openai').trigger('change');
         } else {
@@ -5246,7 +5246,7 @@ async function onPresetImportFileChange(e) {
     if (Object.keys(openai_setting_names).includes(data.name)) {
         oai_settings.preset_settings_openai = data.name;
         const value = openai_setting_names[data.name];
-        Object.assign(openai_settings[value], presetBody);
+        openai_settings[value] = Object.assign(openai_settings[value] ?? {}, presetBody);
         $(`#settings_preset_openai option[value="${value}"]`).prop('selected', true);
         $('#settings_preset_openai').trigger('change');
     } else {
@@ -5266,7 +5266,13 @@ async function onExportPresetClick() {
         return;
     }
 
-    const preset = structuredClone(openai_settings[openai_setting_names[oai_settings.preset_settings_openai]]);
+    const loadedPreset = await ensureChatCompletionPresetLoaded(oai_settings.preset_settings_openai);
+
+    if (!loadedPreset) {
+        return;
+    }
+
+    const preset = structuredClone(loadedPreset);
 
     const fieldValues = sensitiveFields.filter(field => preset[field]).map(field => `<b>${field}</b>: <code>${preset[field]}</code>`);
     if (fieldValues.length > 0) {
@@ -5422,12 +5428,55 @@ async function onLogitBiasPresetDeleteClick() {
  */
 let presetApplicationPromise = Promise.resolve();
 
+let presetChangeToken = 0;
+
 /**
  * Gets a promise that resolves when the currently pending preset application completes.
  * @returns {Promise<void>} Promise that resolves when the preset is fully applied.
  */
 export function getPresetApplicationPromise() {
     return presetApplicationPromise;
+}
+
+/**
+ * Ensures the chat completion preset body for the given name is loaded.
+ * /api/settings/get ships preset names plus the selected preset's content
+ * only; other bodies are fetched from the server on demand and cached in
+ * the openai_settings array for the rest of the session.
+ * @param {string} name Preset name
+ * @returns {Promise<any>} Preset body, or null if it could not be loaded
+ */
+async function ensureChatCompletionPresetLoaded(name) {
+    const value = openai_setting_names[name];
+
+    if (value === undefined) {
+        console.error('Preset not found');
+        return null;
+    }
+
+    if (openai_settings[value]) {
+        return openai_settings[value];
+    }
+
+    try {
+        const response = await fetch('/api/presets/get', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ apiId: 'openai', name: name }),
+        });
+
+        if (!response.ok) {
+            throw new Error(`Failed to fetch preset: ${response.statusText}`);
+        }
+
+        const data = await response.json();
+        openai_settings[value] = JSON.parse(data.preset);
+        return openai_settings[value];
+    } catch (error) {
+        console.error(error);
+        toastr.error(t`Preset could not be loaded`);
+        return null;
+    }
 }
 
 // Load OpenAI preset settings
@@ -5437,74 +5486,91 @@ function onSettingsPresetChange() {
     const presetName = $('#settings_preset_openai').find(':selected').text();
     oai_settings.preset_settings_openai = presetName;
 
-    const preset = structuredClone(openai_settings[openai_setting_names[oai_settings.preset_settings_openai]]);
-
-    migrateChatCompletionSettings(preset);
-
     const updateInput = (selector, value) => $(selector).val(value).trigger('input', { source: 'preset' });
     const updateCheckbox = (selector, value) => $(selector).prop('checked', value).trigger('input', { source: 'preset' });
 
-    // Allow subscribers to alter the preset before applying deltas
-    presetApplicationPromise = eventSource.emit(event_types.OAI_PRESET_CHANGED_BEFORE, {
-        preset: preset,
-        presetName: presetName,
-        settingsToUpdate: settingsToUpdate,
-        settings: oai_settings,
-        savePreset: saveOpenAIPreset,
-        presetNameBefore: presetNameBefore,
-    }).finally(async () => {
-        const replacingConnection = oai_settings.bind_preset_to_connection && CUSTOM_CONNECTION_FIELDS.some(field => preset[field] !== undefined && preset[field] !== oai_settings[field]);
-        const ownsTransition = !customConnectionTransition;
-        const oldProviderId = oai_settings.custom_provider_state?.active?.provider?.id ?? null;
-        const release = ownsTransition ? beginCustomConnectionTransition() : () => {};
-        try {
-            if (replacingConnection && oai_settings.custom_provider_state?.active?.provider && ownsTransition) {
-                switchCustomProvider(oai_settings, null, currentCustomSecretId());
-            }
-            const previousConnection = captureCustomFields(oai_settings, true);
+    const token = ++presetChangeToken;
 
-            for (const [key, [selector, setting, isCheckbox, isConnection]] of Object.entries(settingsToUpdate)) {
-                if (isConnection && !oai_settings.bind_preset_to_connection) {
-                    continue;
-                }
+    presetApplicationPromise = (async () => {
+        const loaded = await ensureChatCompletionPresetLoaded(presetName);
 
-                // Extensions don't need UI updates and shouldn't fallback to current settings
-                if (key === 'extensions') {
-                    oai_settings.extensions = preset.extensions || {};
-                    continue;
-                }
-
-                if (preset[key] !== undefined) {
-                    if (isCheckbox) {
-                        updateCheckbox(selector, preset[key]);
-                    } else {
-                        updateInput(selector, preset[key]);
-                    }
-                    oai_settings[setting] = preset[key];
-                }
-            }
-
-            // These cannot be changed via preset if unbound to connection
-            if (replacingConnection && oai_settings.custom_provider_state?.active && ownsTransition) {
-                const active = oai_settings.custom_provider_state.active;
-                active.credential = oai_settings.custom_url !== previousConnection.custom_url && active.credential.mode === 'legacy-custom' && active.credential.id
-                    ? { mode: 'unbound' } : reconcileCustomCredential(active.auth, active.credential, oai_settings.custom_url);
-            }
-        } finally { release(); }
-        if (replacingConnection && ownsTransition) commitCustomConnection(oldProviderId, 'preset');
-        if (oai_settings.bind_preset_to_connection) {
-            $('#chat_completion_source').trigger('change');
-            $('#openrouter_providers_chat').trigger('change');
-            $('#openrouter_quantizations_chat').trigger('change');
-            $('#nanogpt_provider').trigger('change');
+        if (token !== presetChangeToken) {
+            return;
         }
 
-        $('#openai_logit_bias_preset').trigger('change');
+        if (!loaded) {
+            oai_settings.preset_settings_openai = presetNameBefore;
+            const previousValue = openai_setting_names[presetNameBefore];
+            if (previousValue !== undefined) {
+                $('#settings_preset_openai').val(String(previousValue));
+            }
+            return;
+        }
 
-        saveSettingsDebounced();
-        await eventSource.emit(event_types.OAI_PRESET_CHANGED_AFTER);
-        await eventSource.emit(event_types.PRESET_CHANGED, { apiId: 'openai', name: presetName });
-    });
+        const preset = structuredClone(loaded);
+        migrateChatCompletionSettings(preset);
+
+        await eventSource.emit(event_types.OAI_PRESET_CHANGED_BEFORE, {
+            preset: preset,
+            presetName: presetName,
+            settingsToUpdate: settingsToUpdate,
+            settings: oai_settings,
+            savePreset: saveOpenAIPreset,
+            presetNameBefore: presetNameBefore,
+        }).finally(async () => {
+            const replacingConnection = oai_settings.bind_preset_to_connection && CUSTOM_CONNECTION_FIELDS.some(field => preset[field] !== undefined && preset[field] !== oai_settings[field]);
+            const ownsTransition = !customConnectionTransition;
+            const oldProviderId = oai_settings.custom_provider_state?.active?.provider?.id ?? null;
+            const release = ownsTransition ? beginCustomConnectionTransition() : () => {};
+            try {
+                if (replacingConnection && oai_settings.custom_provider_state?.active?.provider && ownsTransition) {
+                    switchCustomProvider(oai_settings, null, currentCustomSecretId());
+                }
+                const previousConnection = captureCustomFields(oai_settings, true);
+
+                for (const [key, [selector, setting, isCheckbox, isConnection]] of Object.entries(settingsToUpdate)) {
+                    if (isConnection && !oai_settings.bind_preset_to_connection) {
+                        continue;
+                    }
+
+                    // Extensions don't need UI updates and shouldn't fallback to current settings
+                    if (key === 'extensions') {
+                        oai_settings.extensions = preset.extensions || {};
+                        continue;
+                    }
+
+                    if (preset[key] !== undefined) {
+                        if (isCheckbox) {
+                            updateCheckbox(selector, preset[key]);
+                        } else {
+                            updateInput(selector, preset[key]);
+                        }
+                        oai_settings[setting] = preset[key];
+                    }
+                }
+
+                // These cannot be changed via preset if unbound to connection
+                if (replacingConnection && oai_settings.custom_provider_state?.active && ownsTransition) {
+                    const active = oai_settings.custom_provider_state.active;
+                    active.credential = oai_settings.custom_url !== previousConnection.custom_url && active.credential.mode === 'legacy-custom' && active.credential.id
+                        ? { mode: 'unbound' } : reconcileCustomCredential(active.auth, active.credential, oai_settings.custom_url);
+                }
+            } finally { release(); }
+            if (replacingConnection && ownsTransition) commitCustomConnection(oldProviderId, 'preset');
+            if (oai_settings.bind_preset_to_connection) {
+                $('#chat_completion_source').trigger('change');
+                $('#openrouter_providers_chat').trigger('change');
+                $('#openrouter_quantizations_chat').trigger('change');
+                $('#nanogpt_provider').trigger('change');
+            }
+
+            $('#openai_logit_bias_preset').trigger('change');
+
+            saveSettingsDebounced();
+            await eventSource.emit(event_types.OAI_PRESET_CHANGED_AFTER);
+            await eventSource.emit(event_types.PRESET_CHANGED, { apiId: 'openai', name: presetName });
+        });
+    })();
 }
 
 /**

@@ -233,10 +233,24 @@ router.post('/get', (request, response) => {
         });
 
     // OpenAI Settings
-    const { fileContents: openai_settings, fileNames: openai_setting_names }
-        = readPresetsFromDirectory(request.user.directories.openAI_Settings, {
-            sortFunction: sortByName(request.user.directories.openAI_Settings), removeFileExtension: true,
-        });
+    const openaiPresetFiles = fs.readdirSync(request.user.directories.openAI_Settings)
+        .filter(x => path.parse(x).ext === '.json')
+        .sort(sortByName(request.user.directories.openAI_Settings));
+    const openai_setting_names = openaiPresetFiles.map(x => x.replace(/\.[^/.]+$/, ''));
+    const openai_settings = new Array(openai_setting_names.length).fill(null);
+    try {
+        const savedSettings = JSON.parse(settings);
+        const selectedPresetIndex = openai_setting_names.indexOf(savedSettings?.oai_settings?.preset_settings_openai);
+        if (selectedPresetIndex !== -1) {
+            // Resolve the file through the readdir listing — never construct a path
+            // from the settings-stored name.
+            const selectedFile = fs.readFileSync(path.join(request.user.directories.openAI_Settings, openaiPresetFiles[selectedPresetIndex]), 'utf8');
+            JSON.parse(selectedFile); // validate — an invalid file ships as not-loaded
+            openai_settings[selectedPresetIndex] = selectedFile;
+        }
+    } catch {
+        // Settings unreadable or selected preset invalid — ship names only.
+    }
 
     // TextGenerationWebUI Settings
     const { fileContents: textgenerationwebui_presets, fileNames: textgenerationwebui_preset_names }
