@@ -26,6 +26,7 @@ git clone https://github.com/Phiarlan/SibbyTavern.git
 cd SibbyTavern
 ```
 (Optional, if you're a developer: `npm install --include=dev`)
+
 3. For regular users, launch with Start.bat. For developers, `node server.js`.
 
 ### Termux
