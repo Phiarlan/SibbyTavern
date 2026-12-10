@@ -7805,25 +7805,37 @@ async function read_avatar_load(input) {
         const formData = new FormData(/** @type {HTMLFormElement} */($('#form_create').get(0)));
         const avatarKey = formData.get('avatar_url').toString();
 
-        // Bust cache for the avatar thumbnail and character image
-        const thumbnailUrl = getThumbnailUrl('avatar', avatarKey);
-        await fetch(thumbnailUrl, { method: 'GET', cache: 'reload' });
+        // Bust the thumbnail
+        bumpThumbnailVersion('avatar', avatarKey);
+
+        // Re-seed the HTTP cache for the full-size character image.
         await fetch(`/characters/${avatarKey}`, { method: 'GET', cache: 'reload' });
 
-        // Refresh all visible avatar images that use this thumbnail URL
-        // This handles messages, character list, and any other place using the thumbnail
-        const avatarImages = document.querySelectorAll(`img[src^="${thumbnailUrl}"]`);
+        // Refresh all visible avatar images for this character.
+        const thumbnailPrefix = `/thumbnail?type=avatar&file=${encodeURIComponent(avatarKey)}`;
+        const freshThumbnailUrl = getThumbnailUrl('avatar', avatarKey);
+        const avatarImages = document.querySelectorAll(`img[src^="${thumbnailPrefix}"]`);
         for (const img of avatarImages) {
             if (img instanceof HTMLImageElement) {
-                const originalSrc = img.src;
-                img.src = '';
-                img.src = originalSrc;
+                img.src = freshThumbnailUrl;
             }
         }
         console.debug(`Refreshed ${avatarImages.length} avatar images for ${avatarKey}`);
 
         console.log('Avatar refreshed');
     }
+}
+
+// Versioned thumbnail URLs
+const thumbnailUrlVersions = new Map(); // key: `${type}:${file}` -> version
+
+/**
+ * Bumps the version for a thumbnail URL. All URLs constructed for this type/file afterwards are cache misses until the next bump.
+ * @param {import('../src/endpoints/thumbnails.js').ThumbnailType} type The type of the thumbnail
+ * @param {string} file The file name or path of the thumbnail
+ */
+export function bumpThumbnailVersion(type, file) {
+    thumbnailUrlVersions.set(`${type}:${file}`, Date.now());
 }
 
 /**
@@ -7834,7 +7846,8 @@ async function read_avatar_load(input) {
  * @returns {string} The URL for the thumbnail
  */
 export function getThumbnailUrl(type, file, t = false) {
-    return `/thumbnail?type=${type}&file=${encodeURIComponent(file)}${t ? `&t=${Date.now()}` : ''}`;
+    const v = thumbnailUrlVersions.get(`${type}:${file}`);
+    return `/thumbnail?type=${type}&file=${encodeURIComponent(file)}${v ? `&v=${v}` : ''}${t ? `&t=${Date.now()}` : ''}`;
 }
 
 export function buildAvatarList(block, entities, { templateId = 'inline_avatar_template', empty = true, interactable = false, highlightFavs = true } = {}) {
