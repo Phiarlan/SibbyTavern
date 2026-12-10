@@ -584,7 +584,7 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
     }
 });
 
-// tail-based save. The client sends only its in-memory tail plus the count of disk messages above it. 
+// tail-based save. The client sends only its in-memory tail plus the count of disk messages above it.
 // The server reconstructs the full array and delegates to trySaveChat.
 router.post('/save-tail', validateAvatarUrlMiddleware, async function (request, response) {
     try {

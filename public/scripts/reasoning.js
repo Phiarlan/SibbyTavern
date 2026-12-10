@@ -143,7 +143,7 @@ export function extractReasoningFromData(data, {
                 case chat_completion_sources.CLAUDE:
                     return data?.content?.filter(part => part.type === 'thinking')?.map(part => part.thinking)?.join('\n\n') ?? '';
                 case chat_completion_sources.MISTRALAI: {
-                    // Thinking chunks may be interleaved with text chunks; capture every ThinkChunk, not just the first. 
+                    // Thinking chunks may be interleaved with text chunks; capture every ThinkChunk, not just the first.
                     // Non-array content (plain-string mode) has no thinking to extract.
                     const content = data?.choices?.[0]?.message?.content;
                     if (!Array.isArray(content)) return '';

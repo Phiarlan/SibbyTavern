@@ -413,7 +413,7 @@ export let name2 = systemUserName;
 /** @type {ChatMessage[]} */
 export let chat = [];
 /**
- * Number of messages that exist on disk ABOVE the in-memory chat (tail-mode load). 
+ * Number of messages that exist on disk ABOVE the in-memory chat (tail-mode load).
  * 0 = the in-memory chat is the whole chat (legacy full load, or the floor has been lifted).
  * @type {number}
  */
