@@ -126,7 +126,9 @@ function isGroupContext(type) {
  */
 function getVisibleAvatarsForGroupContext(type, currentGroup) {
     if (!currentGroup || !Array.isArray(currentGroup.members)) {
-        return [];
+        return type === tag_filter_type.group_candidates_list
+            ? characters.map(c => c.avatar)
+            : [];
     }
 
     switch (type) {
