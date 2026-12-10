@@ -1,14 +1,6 @@
-# SillyTavern
+# SibbyTavern
 
-LLM Frontend for Power Users
+A [SillyTavern](https://github.com/SillyTavern/SillyTavern) fork focused on
+performance, modern model support, and bugfixes.
 
-## Resources
-
-- GitHub: <https://github.com/SillyTavern/SillyTavern>
-- Docs: <https://docs.sillytavern.app/>
-- Discord: <https://discord.gg/sillytavern>
-- Reddit: <https://reddit.com/r/SillyTavernAI>
-
-## License
-
-AGPL-3.0
+The full readme lives at [`.github/readme.md`](.github/readme.md).

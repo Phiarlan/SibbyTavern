@@ -1,5 +1,96 @@
 <a name="readme-top"></a>
 
+<div align="center">
+
+# SibbyTavern
+
+**A [SillyTavern](https://github.com/SillyTavern/SillyTavern) fork aiming for modern support, bugfixes, and stability improvements.**
+
+</div>
+
+**SibbyTavern** is my answer to the frustration of a mostly stale parent project where bugs kept accumulating and newer models received less and less support. It differs from other frontend projects (both in terms of other forks of SillyTavern's base architecture and entirely new frontends) in that it primarily aims to improve on what's already there, rather than building new systems from scratch. My core design philosophy was to make base SillyTavern more performant, so heaping on new features (or, less charitably, "bloat") would go against that philosophy.
+
+## Installation
+NOTE: Regardless of operating system, if you have a pre-existing SillyTavern install, you must COPY your data from that over. Do NOT move or cut the data - SibbyTavern is still early in development, so it is recommended to keep your original SillyTavern data as a backup. Relevant data locations:
+- `SillyTavern\data`: where all your characters, personas, lorebooks, etc. live. Copy to `SibbyTavern\data` once install completes.
+- `SillyTavern\public\scripts\extensions\third-party`: where all globally-installed extensions live. Copy to `SibbyTavern\public\scripts\extensions\third-party` once install completes.
+- `SillyTavern\plugins`: where server-side plugin/extension files live. Copy to `SibbyTavern\plugins` once install completes.
+- `config.yaml`, in root SillyTavern directory: Necessary if you want to keep your setting flags.
+### Windows
+Requires [Node.js 20+](https://nodejs.org) and Git.
+
+1. Navigate to the directory you want to install SibbyTavern to (git clones will install in whatever directory you're in when you run the command).
+2. Execute this sequence of commands:
+```
+git clone https://github.com/Phiarlan/SibbyTavern.git
+cd SibbyTavern
+```
+(Optional, if you're a developer: `npm install --include=dev`)
+3. For regular users, launch with Start.bat. For developers, `node server.js`.
+
+### Termux
+1. Termux itself: F-Droid (recommended) or GitHub releases.
+2. Dependencies:
+```
+pkg install git nodejs-lts
+```
+3. Clone:
+```
+git clone https://github.com/Phiarlan/SibbyTavern -b staging
+```
+4. Run:
+```
+cd ~/SibbyTavern
+bash start.sh
+```
+32-bit devices additionally need `pkg install esbuild` first.
+## Updating
+
+Two ways.
+
+Method 1: Run UpdateAndStart.bat. That's it.
+
+Method 2: `git pull`.
+
+In either case, local changes should be saved with `git stash`, then `git pull`, then `git stash pop`. Do **not** follow the `git reset --hard` from SillyTavern - that just discards your local changes.
+
+## Fork Differences
+- Added multimodal support for all Gemini 4 variants and officially added all Gemini 4 variants.
+- Added support for GLM-5.3 variants & GLM-5.4.
+- Added Featherless chat completion per [PR \#5795](https://github.com/SillyTavern/SillyTavern/pull/5795) by ArEnSc and fixed bugs in the text completion endpoint.
+- Fixed the API Connections button locking when switching chat completion sources.
+- Added reasoning effort support for ZAI, Mistral, and Featherless.
+- Increased tool call limit.
+- Fixed UI regressions introduced by `staging` changes to style.css.
+- Improved group chat performance when merge character definitions is enabled.
+- Made codeblocks collapsible/expandable, instead of just always being open.
+- Added interleaved thinking support for Mistral, DeepSeek, ZAI, and Featherless.
+- Improved World Info performance.
+- Integrated [PR \#5656](https://github.com/SillyTavern/SillyTavern/pull/5656) by Wolfsblvt plus further markdown fixes.
+- Improved loading times for chats.
+- Improved initial startup time.
+- Fixed character avatar caching on Firefox.
+- Fixed token count updates when editing a message.
+- Fixed group chat tag filters locking up on new groups.
+
+## Support
+- For fork-specific bugs and additional feature requests, [open an issue](https://github.com/Phiarlan/SibbyTavern/issues).
+- Original SillyTavern documentation, largely the same: [docs.sillytavern.app](https://docs.sillytavern.app)
+- General SillyTavern community: the [SillyTavern Discord](https://discord.gg/sillytavern)
+### Creator Support
+If you want to support me and my work, consider donating to my Ko-fi! (https://ko-fi.com/sibdoesstuff)
+
+If you need additional troubleshooting beyond GitHub issues, my Discord handle is siberys. Generally speaking, since I get a high volume of spambot friend requests, it is best to use GitHub issues first.
+
+## License
+This project is licensed under the GNU Affero General Public License v3.0. As a fork of [SillyTavern](https://github.com/SillyTavern/SillyTavern), SibbyTavern shares its license and history. See [LICENSE](https://github.com/Phiarlan/SibbyTavern/blob/staging/LICENSE) for details.
+
+## AI Disclaimer
+LLM tools were used for assistance with making SibbyTavern. The final code was human-reviewed and has been rigorously tested prior to release.
+
+---
+# SillyTavern
+*The remainder of this readme is the original SillyTavern readme, reproduced for convenience:*
 ![][cover]
 
 <div align="center">
