@@ -1024,27 +1024,43 @@ function onSeedInput() {
 }
 
 function onScaleInput() {
-    extension_settings.sd.scale = Number($('#sd_scale').val());
+    const value = Number($('#sd_scale').val());
+    const isEcho = value === extension_settings.sd.scale; // loadSettings echo: refresh the label, skip the save
+    extension_settings.sd.scale = value;
     $('#sd_scale_value').val(extension_settings.sd.scale.toFixed(1));
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onStepsInput() {
-    extension_settings.sd.steps = Number($('#sd_steps').val());
+    const value = Number($('#sd_steps').val());
+    const isEcho = value === extension_settings.sd.steps; // loadSettings echo: refresh the label, skip the save
+    extension_settings.sd.steps = value;
     $('#sd_steps_value').val(extension_settings.sd.steps);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 async function onPromptPrefixInput() {
-    extension_settings.sd.prompt_prefix = $('#sd_prompt_prefix').val();
-    saveSettingsDebounced();
+    const value = $('#sd_prompt_prefix').val();
+    const isEcho = value === extension_settings.sd.prompt_prefix; // loadSettings echo: autosize still runs, save skipped
+    extension_settings.sd.prompt_prefix = value;
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
     if (CSS.supports('field-sizing', 'content')) return;
     await resetScrollHeight($(this));
 }
 
 async function onNegativePromptInput() {
-    extension_settings.sd.negative_prompt = $('#sd_negative_prompt').val();
-    saveSettingsDebounced();
+    const value = $('#sd_negative_prompt').val();
+    const isEcho = value === extension_settings.sd.negative_prompt; // loadSettings echo: autosize still runs, save skipped
+    extension_settings.sd.negative_prompt = value;
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
     if (CSS.supports('field-sizing', 'content')) return;
     await resetScrollHeight($(this));
 }
@@ -1111,15 +1127,23 @@ function onSchedulerChange() {
 }
 
 function onWidthInput() {
-    extension_settings.sd.width = Number($('#sd_width').val());
+    const value = Number($('#sd_width').val());
+    const isEcho = value === extension_settings.sd.width; // loadSettings echo: refresh the label, skip the save
+    extension_settings.sd.width = value;
     $('#sd_width_value').val(extension_settings.sd.width);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onHeightInput() {
-    extension_settings.sd.height = Number($('#sd_height').val());
+    const value = Number($('#sd_height').val());
+    const isEcho = value === extension_settings.sd.height; // loadSettings echo: refresh the label, skip the save
+    extension_settings.sd.height = value;
     $('#sd_height_value').val(extension_settings.sd.height);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onSwapDimensionsClick() {
@@ -1285,21 +1309,33 @@ function onHrUpscalerChange() {
 }
 
 function onHrScaleInput() {
-    extension_settings.sd.hr_scale = Number($('#sd_hr_scale').val());
+    const value = Number($('#sd_hr_scale').val());
+    const isEcho = value === extension_settings.sd.hr_scale; // loadSettings echo: refresh the label, skip the save
+    extension_settings.sd.hr_scale = value;
     $('#sd_hr_scale_value').val(extension_settings.sd.hr_scale.toFixed(1));
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onDenoisingStrengthInput() {
-    extension_settings.sd.denoising_strength = Number($('#sd_denoising_strength').val());
+    const value = Number($('#sd_denoising_strength').val());
+    const isEcho = value === extension_settings.sd.denoising_strength; // loadSettings echo: refresh the label, skip the save
+    extension_settings.sd.denoising_strength = value;
     $('#sd_denoising_strength_value').val(extension_settings.sd.denoising_strength.toFixed(2));
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onHrSecondPassStepsInput() {
-    extension_settings.sd.hr_second_pass_steps = Number($('#sd_hr_second_pass_steps').val());
+    const value = Number($('#sd_hr_second_pass_steps').val());
+    const isEcho = value === extension_settings.sd.hr_second_pass_steps; // loadSettings echo: refresh the label, skip the save
+    extension_settings.sd.hr_second_pass_steps = value;
     $('#sd_hr_second_pass_steps_value').val(extension_settings.sd.hr_second_pass_steps);
-    saveSettingsDebounced();
+    if (!isEcho) {
+        saveSettingsDebounced();
+    }
 }
 
 function onComfyUrlInput() {
