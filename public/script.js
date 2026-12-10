@@ -8940,6 +8940,13 @@ async function messageEditDone(div) {
     appendMediaToMessage(mes, div.closest('.mes'));
     addCopyToCodeBlocks(div.closest('.mes'));
 
+    // Recount on edit
+    if (chat[this_edit_mes_id]?.extra?.token_count != null) {
+        const tokenCount = await getTokenCountAsync(text, 0);
+        chat[this_edit_mes_id].extra.token_count = tokenCount;
+        div.closest('.mes').find('.tokenCounterDisplay').text(`${tokenCount}t`);
+    }
+
     const reasoningEditDone = mesBlock.find('.mes_reasoning_edit_done:visible');
     if (reasoningEditDone.length > 0) {
         reasoningEditDone.trigger('click');
