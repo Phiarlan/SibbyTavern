@@ -79,6 +79,7 @@ import {
     unshallowCharacter,
     chatElement,
     ensureMessageMediaIsArray,
+    resetChatTailState,
 } from '../script.js';
 import { printTagList, createTagMapFromList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, printTagFilters, tag_filter_type } from './tags.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
@@ -298,6 +299,7 @@ export async function getGroupChat(groupId, reload = false) {
     // Run validation before any loading
     await validateGroup(group);
     await unshallowGroupMembers(groupId);
+    resetChatTailState();
 
     const chat_id = group.chat_id;
     const data = await loadGroupChat(chat_id);

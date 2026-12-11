@@ -435,6 +435,13 @@ export function invalidateChatPrefix(index) {
     }
 }
 
+/** Groups load in full via their own route and never tail-save; reset solo tail state. */
+export function resetChatTailState() {
+    chatPrefixCount = 0;
+    chatMemoryIsFull = true;
+    chatDirtyFloor = Number.MAX_SAFE_INTEGER;
+}
+
 /**
  * Whether the in-memory chat holds the FULL chat or only the tail.
  * @type {boolean}
@@ -7549,8 +7556,10 @@ export function saveChatDebounced() {
 let chatFillInFlight = null;
 
 function ensureFullChatLoaded() {
+    if (selected_group) { chatPrefixCount = 0; chatMemoryIsFull = true; chatDirtyFloor = Number.MAX_SAFE_INTEGER; return Promise.resolve(); }
     if (chatMemoryIsFull) return Promise.resolve();
     if (chatFillInFlight) return chatFillInFlight;
+    const fillTarget = `${this_chid}|${characters[this_chid]?.chat}`;
 
     chatFillInFlight = (async () => {
         try {
@@ -7567,6 +7576,7 @@ function ensureFullChatLoaded() {
             if (!response.ok) throw new Error('Chat could not be loaded');
 
             const data = await response.json();
+            if (selected_group || `${this_chid}|${characters[this_chid]?.chat}` !== fillTarget) return;
             if (Array.isArray(data) && data.length > 0) {
                 const diskMessages = data.slice(1); // [0] is the header line
                 const prefix = diskMessages.slice(0, chatPrefixCount);
