@@ -275,7 +275,7 @@ jobs:
       always() &&
       github.event_name == 'pull_request_target' &&
       github.event.pull_request.merged == true &&
-      github.event.pull_request.base.ref == 'staging'
+      github.event.pull_request.base.ref == 'staging' &&
       github.repository == 'SillyTavern/SillyTavern'
 
     # Override permissions, We need to be able to write to issues
