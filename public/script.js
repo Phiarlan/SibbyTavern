@@ -6085,6 +6085,7 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
     chat_metadata.tainted = true;
 
     if (typeof insertAt === 'number' && insertAt >= 0 && insertAt <= chat.length) {
+        invalidateChatPrefix(insertAt);
         chat.splice(insertAt, 0, message);
         await saveChatConditional();
         await eventSource.emit(event_types.MESSAGE_SENT, insertAt);
@@ -7614,6 +7615,9 @@ function ensureFullChatLoaded() {
 
                 if (this_edit_mes_id !== undefined && this_edit_mes_id >= 0) {
                     this_edit_mes_id += prefix.length;
+                }
+                if (this_del_mes >= 0) {
+                    this_del_mes += prefix.length;
                 }
             } else {
                 // Empty/missing file - nothing to merge; memory is the chat.
@@ -12618,7 +12622,7 @@ jQuery(async function () {
         const drawerDuration = Number(animation_duration) || 0;
         drawerContent.stop().slideToggle({
             duration: drawerDuration,
-            complete: () => {
+            complete: function () {
                 $(this).css('height', '');
             },
         });

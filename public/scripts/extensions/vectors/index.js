@@ -5,6 +5,7 @@ import {
     extension_prompt_roles,
     getCurrentChatId,
     getRequestHeaders,
+    invalidateChatPrefix,
     is_send_press,
     saveSettingsDebounced,
     setExtensionPrompt,
@@ -837,6 +838,14 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         // Rearrange queried messages to match query order
         // Order is reversed because more relevant are at the lower indices
         queriedMessages.sort((a, b) => queryHashes.indexOf(getStringHash(substituteParams(b.mes))) - queryHashes.indexOf(getStringHash(substituteParams(a.mes))));
+
+        const indicesToRemove = [];
+        for (let i = 0; i < chat.length; i++) {
+            if (queriedMessages.includes(chat[i])) indicesToRemove.push(i);
+        }
+        if (indicesToRemove.length) {
+            invalidateChatPrefix(Math.min(...indicesToRemove));
+        }
 
         // Remove queried messages from the original chat array
         for (const message of chat) {

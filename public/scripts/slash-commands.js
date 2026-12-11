@@ -30,6 +30,7 @@ import {
     getOneCharacter,
     getRequestHeaders,
     getThumbnailUrl,
+    invalidateChatPrefix,
     is_send_press,
     main_api,
     name1,
@@ -5082,6 +5083,7 @@ async function deleteMessagesByNameCallback(_, name) {
         const index = chat.indexOf(message);
         if (index !== -1) {
             console.debug(`/delname: Deleting message #${index}`, message);
+            invalidateChatPrefix(index);
             chat.splice(index, 1);
         }
     }
@@ -6012,6 +6014,7 @@ export async function sendMessageAs(args, text) {
     chat_metadata.tainted = true;
 
     if (!isNaN(insertAt) && insertAt >= 0 && insertAt <= chat.length) {
+        invalidateChatPrefix(insertAt);
         chat.splice(insertAt, 0, message);
         await saveChatConditional();
         await eventSource.emit(event_types.MESSAGE_RECEIVED, insertAt, 'command');
@@ -6064,6 +6067,7 @@ export async function sendNarratorMessage(args, text) {
     chat_metadata.tainted = true;
 
     if (!isNaN(insertAt) && insertAt >= 0 && insertAt <= chat.length) {
+        invalidateChatPrefix(insertAt);
         chat.splice(insertAt, 0, message);
         await saveChatConditional();
         await eventSource.emit(event_types.MESSAGE_SENT, insertAt);
@@ -6150,6 +6154,7 @@ async function sendCommentMessage(args, text) {
     chat_metadata.tainted = true;
 
     if (!isNaN(insertAt) && insertAt >= 0 && insertAt <= chat.length) {
+        invalidateChatPrefix(insertAt);
         chat.splice(insertAt, 0, message);
         await saveChatConditional();
         await eventSource.emit(event_types.MESSAGE_SENT, insertAt);
