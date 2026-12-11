@@ -1533,10 +1533,15 @@ export async function printMessages() {
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
     }
 
-    chatElement.addClass('mes-cv');
-    await redisplayChat({ startIndex, fade: false });
-
     const chatNode = chatElement[0];
+    let userPinned = false;
+    const markPinned = () => { userPinned = true; };
+    chatNode.addEventListener('wheel', markPinned, { passive: true });
+    chatNode.addEventListener('touchmove', markPinned, { passive: true });
+
+    chatElement.addClass('mes-cv');
+    await redisplayChat({ startIndex, fade: false, isPinned: () => userPinned });
+
     let anchorEl = null;
     let anchorOffset = 0;
     if (chatNode.scrollTop > 0) {
@@ -1553,7 +1558,9 @@ export async function printMessages() {
         chatNode.scrollTop = anchorEl.offsetTop - anchorOffset;
     }
 
-    scrollChatToBottom({ waitForFrame: true, respectUserPosition: true });
+    scrollChatToBottom({ waitForFrame: true, respectUserPosition: userPinned });
+    chatNode.removeEventListener('wheel', markPinned);
+    chatNode.removeEventListener('touchmove', markPinned);
     delay(debounce_timeout.short).then(() => scrollOnMediaLoad());
 }
 
@@ -1563,8 +1570,9 @@ export async function printMessages() {
  * @param {ChatMessage[]} [options.targetChat=chat] All messages in chat before startIndex will remain unchanged.
  * @param {Number} [options.startIndex=0] Everything including and after startIndex will be replaced.
  * @param {Boolean} [options.fade=true] When false, the swipe chevrons will not fade in.
+ * @param {function(): boolean} [options.isPinned] Polled before each manual scroll write during rendering. Returning true suspends all manual scroll positioning (native scroll anchoring owns position preservation). Defaults to always false.
  */
-export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = true } = {}) {
+export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = true, isPinned = () => false } = {}) {
     const messageElements = chatElement.find('.mes');
     messageElements.removeClass('last_mes');
 
@@ -1598,10 +1606,12 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
                 const prevHeight = chatNode.scrollHeight;
                 const prevTop = chatNode.scrollTop;
                 chatElement.prepend(batch);
-                chatNode.scrollTop = prevTop + (chatNode.scrollHeight - prevHeight);
+                if (!isPinned()) {
+                    chatNode.scrollTop = prevTop + (chatNode.scrollHeight - prevHeight);
+                }
                 if (firstChunk) {
                     await new Promise(resolve => setTimeout(resolve, 0));
-                    scrollChatToBottom();
+                    if (!isPinned()) scrollChatToBottom();
                     firstChunk = false;
                 }
                 batch = [];
