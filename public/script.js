@@ -7694,7 +7694,7 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
     characters[this_chid].date_last_chat = Date.now();
 
     // tail saving activates whenever a save boundary exists
-    const canTailSave = chatPrefixCount > 0 && mesId === undefined && chatData === undefined;
+    const canTailSave = chatPrefixCount > 0 && (!chatMemoryIsFull || chatPrefixCount <= chat.length) && mesId === undefined && chatData === undefined;
 
     try {
         if (chatPrefixCount > 0 && !canTailSave && !chatMemoryIsFull) {
@@ -12136,8 +12136,9 @@ jQuery(async function () {
             for (let i = (chat.length - 1); i >= this_del_mes; i--) {
                 deleteItemizedPromptForMessage(i);
             }
-            chatElement.find(`.mes[mesid="${this_del_mes}"]`).nextAll('div').remove();
+            chatElement.find(`.mes[mesid="${this_del_mes}"]`).nextAll('div').not('#show_more_messages').remove();
             chatElement.find(`.mes[mesid="${this_del_mes}"]`).remove();
+            invalidateChatPrefix(this_del_mes);
             chat.length = this_del_mes;
             chat_metadata.tainted = true;
             await saveChatConditional();
