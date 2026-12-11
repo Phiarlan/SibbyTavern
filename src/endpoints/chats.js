@@ -971,14 +971,33 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
 });
 
 router.post('/group/get', (request, response) => {
-    if (!request.body || !request.body.id) {
-        return response.sendStatus(400);
+    try {
+        if (!request.body || !request.body.id) {
+            return response.sendStatus(400);
+        }
+
+        const id = request.body.id;
+        const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
+
+        // A missing file is the one legitimate "empty" case: a genuinely new group chat.
+        if (!fs.existsSync(chatFilePath)) {
+            return response.sendStatus(404);
+        }
+
+        const chatData = getChatData(chatFilePath);
+        // The file exists but nothing parsed (read failure or corruption).
+        // NEVER report this as an empty chat: the client would treat it as a fresh
+        // group and overwrite the file on save: silent data loss.
+        if (chatData.length === 0) {
+            console.error(`Group chat file could not be read: ${chatFilePath}`);
+            return response.sendStatus(500);
+        }
+
+        return response.send(chatData);
+    } catch (error) {
+        console.error('Group chat could not be loaded', error);
+        return response.sendStatus(500);
     }
-
-    const id = request.body.id;
-    const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
-
-    return response.send(getChatData(chatFilePath));
 });
 
 router.post('/group/info', async (request, response) => {

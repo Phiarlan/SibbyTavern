@@ -236,15 +236,20 @@ async function loadGroupChat(chatId) {
         body: JSON.stringify({ id: chatId }),
     });
 
-    if (response.ok) {
-        const data = await response.json();
-        if (!Array.isArray(data)) {
-            return [];
-        }
-        return data;
+    // Missing file: a genuinely new group chat. The only case that returns empty.
+    if (response.status === 404) {
+        return [];
     }
 
-    return [];
+    if (!response.ok) {
+        throw new Error(`Group chat could not be loaded (HTTP ${response.status})`);
+    }
+
+    const data = await response.json();
+    if (!Array.isArray(data)) {
+        throw new Error('Group chat data is invalid');
+    }
+    return data;
 }
 
 /**
