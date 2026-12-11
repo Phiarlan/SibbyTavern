@@ -1622,6 +1622,9 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
         }
     }
 
+    chatElement.find('.mes').removeClass('last_mes');
+    chatElement.find('.mes').last().addClass('last_mes');
+
     refreshSwipeButtons(false, fade);
     applyStylePins();
     updateEditArrowClasses();
