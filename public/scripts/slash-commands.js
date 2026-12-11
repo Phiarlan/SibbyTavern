@@ -198,6 +198,16 @@ function setupConnectAPIMap() {
             button: '#api_button_textgenerationwebui',
             type: textgen_types.OPENROUTER,
         },
+        'featherless': {
+            selected: 'openai',
+            button: '#api_button_openai',
+            source: chat_completion_sources.FEATHERLESS,
+        },
+        'featherless-text': {
+            selected: 'textgenerationwebui',
+            button: '#api_button_textgenerationwebui',
+            type: textgen_types.FEATHERLESS,
+        },
     };
 
     // Fill connections map from textgen_types and chat_completion_sources
