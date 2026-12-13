@@ -1500,9 +1500,11 @@ export async function showMoreMessages(messagesToLoad = null) {
     chat.slice(firstId, messageId).forEach((message, id) => {
         messageElements.push(updateMessageElement(message, { messageId: firstId + id }));
     });
-    // This could be faster: https://developer.mozilla.org/en-US/docs/Web/API/Element/insertAdjacentElement
-    // Fallback to chatElement if the button isn't where it's expected to be.
-    if (showMoreButton[0]) {
+    // Insert older messages at the TOP of the chat, independent of the button's position
+    const firstMes = chatElement.children('.mes').first();
+    if (firstMes.length) {
+        firstMes.before(messageElements);
+    } else if (showMoreButton[0]) {
         showMoreButton.after(messageElements);
     } else {
         chatElement.prepend(messageElements);
@@ -1528,9 +1530,10 @@ export async function printMessages() {
     let startIndex = 0;
     let count = power_user.chat_truncation || Number.MAX_SAFE_INTEGER;
 
-    if (chat.length > count || (!chatMemoryIsFull && chatPrefixCount > 0)) {
-        startIndex = chat.length > count ? chat.length - count : 0;
-        chatElement.append('<div id="show_more_messages">Show more messages</div>');
+    const showMoreNeeded = chat.length > count || (!chatMemoryIsFull && chatPrefixCount > 0);
+
+    if (chat.length > count) {
+        startIndex = chat.length - count;
     }
 
     const chatNode = chatElement[0];
@@ -1541,6 +1544,11 @@ export async function printMessages() {
 
     chatElement.addClass('mes-cv');
     await redisplayChat({ startIndex, fade: false, isPinned: () => userPinned });
+
+    if (showMoreNeeded) {
+        chatElement.children('#show_more_messages').remove();
+        chatElement.prepend('<div id="show_more_messages">Show more messages</div>');
+    }
 
     let anchorEl = null;
     let anchorOffset = 0;
