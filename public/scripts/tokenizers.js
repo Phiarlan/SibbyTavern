@@ -744,7 +744,7 @@ export function getTokenizerModel() {
     }
 
     if (oai_settings.chat_completion_source == chat_completion_sources.COHERE) {
-        if (oai_settings.cohere_model.includes('command-a')) {
+        if (oai_settings.cohere_model?.includes('command-a')) {
             return commandATokenizer;
         }
         return commandRTokenizer;
@@ -767,7 +767,7 @@ export function getTokenizerModel() {
     }
 
     if (oai_settings.chat_completion_source == chat_completion_sources.MISTRALAI) {
-        if (oai_settings.mistralai_model.includes('nemo') || oai_settings.mistralai_model.includes('pixtral')) {
+        if (oai_settings.mistralai_model?.includes('nemo') || oai_settings.mistralai_model?.includes('pixtral')) {
             return nemoTokenizer;
         }
         return mistralTokenizer;
@@ -778,31 +778,31 @@ export function getTokenizerModel() {
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.PERPLEXITY) {
-        if (oai_settings.perplexity_model.includes('sonar-reasoning') || oai_settings.perplexity_model.includes('r1-1776')) {
+        if (oai_settings.perplexity_model?.includes('sonar-reasoning') || oai_settings.perplexity_model?.includes('r1-1776')) {
             return deepseekTokenizer;
         }
-        if (oai_settings.perplexity_model.includes('llama-3') || oai_settings.perplexity_model.includes('llama3')) {
+        if (oai_settings.perplexity_model?.includes('llama-3') || oai_settings.perplexity_model?.includes('llama3')) {
             return llama3Tokenizer;
         }
-        if (oai_settings.perplexity_model.includes('llama')) {
+        if (oai_settings.perplexity_model?.includes('llama')) {
             return llamaTokenizer;
         }
-        if (oai_settings.perplexity_model.includes('mistral') || oai_settings.perplexity_model.includes('mixtral')) {
+        if (oai_settings.perplexity_model?.includes('mistral') || oai_settings.perplexity_model?.includes('mixtral')) {
             return mistralTokenizer;
         }
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.GROQ) {
-        if (oai_settings.groq_model.includes('qwen')) {
+        if (oai_settings.groq_model?.includes('qwen')) {
             return qwen2Tokenizer;
         }
-        if (oai_settings.groq_model.includes('llama-3') || oai_settings.groq_model.includes('llama3')) {
+        if (oai_settings.groq_model?.includes('llama-3') || oai_settings.groq_model?.includes('llama3')) {
             return llama3Tokenizer;
         }
-        if (oai_settings.groq_model.includes('mistral') || oai_settings.groq_model.includes('mixtral')) {
+        if (oai_settings.groq_model?.includes('mistral') || oai_settings.groq_model?.includes('mixtral')) {
             return mistralTokenizer;
         }
-        if (oai_settings.groq_model.includes('gemma')) {
+        if (oai_settings.groq_model?.includes('gemma')) {
             return gemmaTokenizer;
         }
     }
