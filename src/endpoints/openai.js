@@ -174,7 +174,7 @@ router.post('/caption-image', async (request, response) => {
             }
         }
 
-        if (request.body.api === 'mistral') {
+        if (request.body.api === 'mistral' && !request.body.reverse_proxy) {
             apiUrl = 'https://api.mistral.ai/v1/chat/completions';
         }
 
@@ -182,7 +182,7 @@ router.post('/caption-image', async (request, response) => {
             apiUrl = 'https://api.cohere.ai/v2/chat';
         }
 
-        if (request.body.api === 'xai') {
+        if (request.body.api === 'xai' && !request.body.reverse_proxy) {
             apiUrl = 'https://api.x.ai/v1/chat/completions';
         }
 
@@ -262,7 +262,12 @@ router.post('/caption-image', async (request, response) => {
         /** @type {any} */
         const data = await result.json();
         console.info('Multimodal captioning response', redactCustomKey(customAuth, data));
-        const caption = data?.choices?.[0]?.message?.content ?? data?.message?.content?.[0]?.text;
+        const content = data?.choices?.[0]?.message?.content;
+        const caption = typeof content === 'string'
+            ? content
+            : Array.isArray(content)
+                ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n').trim()
+                : data?.message?.content?.[0]?.text;
 
         if (!caption) {
             return response.status(500).send('No caption found');

@@ -633,7 +633,12 @@ export async function init() {
         await processEndpoint('nanogpt', '/api/backends/chat-completions/multimodal-models/nanogpt');
         await processEndpoint('chutes', '/api/backends/chat-completions/multimodal-models/chutes');
         await processEndpoint('electronhub', '/api/backends/chat-completions/multimodal-models/electronhub');
-        await processEndpoint('mistral', '/api/backends/chat-completions/multimodal-models/mistral');
+        await processEndpoint('mistral', '/api/backends/chat-completions/multimodal-models/mistral', {
+            ...(oai_settings.reverse_proxy && extension_settings.caption.allow_reverse_proxy ? {
+                reverse_proxy: oai_settings.reverse_proxy,
+                proxy_password: oai_settings.proxy_password,
+            } : {}),
+        });
         await processEndpoint('xai', '/api/backends/chat-completions/multimodal-models/xai');
         await processEndpoint('moonshot', '/api/backends/chat-completions/multimodal-models/moonshot');
         await processEndpoint('workers_ai', '/api/backends/chat-completions/multimodal-models/workers_ai', { workers_ai_account_id: oai_settings.workers_ai_account_id });

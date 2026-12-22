@@ -2962,13 +2962,16 @@ multimodalModels.post('/chutes', async (req, res) => {
 
 multimodalModels.post('/mistral', async (req, res) => {
     try {
-        const key = readSecret(req.user.directories, SECRET_KEYS.MISTRALAI);
+        const key = req.body.reverse_proxy
+            ? req.body.proxy_password
+            : readSecret(req.user.directories, SECRET_KEYS.MISTRALAI);
 
         if (!key) {
             return res.json([]);
         }
 
-        const response = await fetch('https://api.mistral.ai/v1/models', {
+        const apiUrl = new URL(req.body.reverse_proxy || 'https://api.mistral.ai/v1').toString();
+        const response = await fetch(`${apiUrl}/models`, {
             headers: {
                 'Authorization': `Bearer ${key}`,
             },

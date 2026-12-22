@@ -7026,13 +7026,14 @@ export function isImageInliningSupported() {
         'gemma-3-4b',
         'gemma-4',
         // MistralAI
-        'mistral-small-2503',
-        'mistral-small-2506',
-        'mistral-small-latest',
-        'mistral-medium-latest',
-        'mistral-medium-2505',
-        'mistral-medium-2508',
+        'mistral-small',
+        'mistral-medium',
+        'mistral-large',
+        'mistral-5',
+        'ministral-3',
         'pixtral',
+        'zai-glm-5-4',
+        'zai-glm-5-3-flash',
         // xAI (Grok)
         'grok-4',
         'grok-2-vision',
@@ -7085,7 +7086,7 @@ export function isImageInliningSupported() {
         case chat_completion_sources.CUSTOM:
             return true;
         case chat_completion_sources.MISTRALAI:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.mistralai_model)?.capabilities?.vision);
+            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.mistralai_model)?.capabilities?.vision) || visionSupportedModels.some(model => oai_settings.mistralai_model.includes(model));
         case chat_completion_sources.COHERE:
             return visionSupportedModels.some(model => oai_settings.cohere_model.includes(model));
         case chat_completion_sources.XAI:
