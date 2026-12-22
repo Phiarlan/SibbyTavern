@@ -18,13 +18,13 @@ import {
 import { humanizedDateTime } from './RossAscends-mods.js';
 import {
     DEFAULT_AUTO_MODE_DELAY,
-    group_activation_strategy,
-    group_generation_mode,
     groups,
     openGroupById,
     openGroupChat,
     saveGroupBookmarkChat,
     selected_group,
+    getDefaultActivationStrategy,
+    getDefaultGenerationMode,
 } from './group-chats.js';
 import { loader } from './action-loader.js';
 import { getLastMessageId } from './macros.js';
@@ -379,13 +379,13 @@ export async function convertSoloToGroupChat() {
         members: members,
         avatar_url: avatar,
         allow_self_responses: false,
-        activation_strategy: group_activation_strategy.NATURAL,
+        activation_strategy: getDefaultActivationStrategy(),
         disabled_members: [],
         fav: favChecked,
         chat_id: chatName,
         chats: chats,
         hideMutedSprites: false,
-        generation_mode: group_generation_mode.SWAP,
+        generation_mode: getDefaultGenerationMode(),
         auto_mode_delay: DEFAULT_AUTO_MODE_DELAY,
     };
 

@@ -131,6 +131,8 @@ export const power_user = {
     },
     markdown_escape_strings: '',
     chat_truncation: 100,
+    default_group_activation_strategy: 0, // group_activation_strategy.NATURAL
+    default_group_generation_mode: 0, // group_generation_mode.SWAP
     streaming_fps: 30,
     smooth_streaming: false,
     smooth_streaming_no_think: false,
@@ -1785,6 +1787,9 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#chat_truncation').val(power_user.chat_truncation);
     $('#chat_truncation_counter').val(power_user.chat_truncation);
+
+    $('#default_group_activation_strategy').val(power_user.default_group_activation_strategy);
+    $('#default_group_generation_mode').val(power_user.default_group_generation_mode);
 
     $('#streaming_fps').val(power_user.streaming_fps);
     $('#streaming_fps_counter').val(power_user.streaming_fps);
@@ -3447,6 +3452,16 @@ jQuery(() => {
     $('#chat_truncation').on('input', function () {
         power_user.chat_truncation = Number($('#chat_truncation').val());
         $('#chat_truncation_counter').val(power_user.chat_truncation);
+        saveSettingsDebounced();
+    });
+
+    $('#default_group_activation_strategy').on('change', function () {
+        power_user.default_group_activation_strategy = Number($(this).val());
+        saveSettingsDebounced();
+    });
+
+    $('#default_group_generation_mode').on('change', function () {
+        power_user.default_group_generation_mode = Number($(this).val());
         saveSettingsDebounced();
     });
 

@@ -170,11 +170,27 @@ export const group_activation_strategy = {
     POOLED: 3,
 };
 
+/** Default activation strategy for newly created groups (User Settings). */
+export function getDefaultActivationStrategy() {
+    const value = Number(power_user.default_group_activation_strategy);
+    return Object.values(group_activation_strategy).includes(value)
+        ? value
+        : group_activation_strategy.NATURAL;
+}
+
 export const group_generation_mode = {
     SWAP: 0,
     APPEND: 1,
     APPEND_DISABLED: 2,
 };
+
+/** Default generation mode for newly created groups (User Settings). */
+export function getDefaultGenerationMode() {
+    const value = Number(power_user.default_group_generation_mode);
+    return Object.values(group_generation_mode).includes(value)
+        ? value
+        : group_generation_mode.SWAP;
+}
 
 export const DEFAULT_AUTO_MODE_DELAY = 5;
 
@@ -1942,8 +1958,8 @@ function select_group_chats(groupId, skipAnimation) {
     newGroupMembers = [];
     const group = openGroupId && groups.find((x) => x.id == openGroupId);
     const groupName = group?.name ?? '';
-    const replyStrategy = Number(group?.activation_strategy ?? group_activation_strategy.NATURAL);
-    const generationMode = Number(group?.generation_mode ?? group_generation_mode.SWAP);
+    const replyStrategy = Number(group?.activation_strategy ?? getDefaultActivationStrategy());
+    const generationMode = Number(group?.generation_mode ?? getDefaultGenerationMode());
 
     setMenuType(group ? 'group_edit' : 'group_create');
     $('#group_avatar_preview').empty().append(getGroupAvatar(group));
