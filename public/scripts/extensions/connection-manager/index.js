@@ -422,6 +422,9 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
 
     const snapshot = getProfileCustomConnection(profile);
     if (profile.api && !getContext().CONNECT_API_MAP[profile.api]) throw new Error(`Unknown API: ${profile.api}`);
+    if (profile.mode === 'cc' && !profile.api && !('custom-connection' in profile)) {
+        toastr.warning(t`Profile '${profile.name}' has no API recorded; the connection source will not be switched. Recreate this profile.`);
+    }
     const connectionFields = Object.values(settingsToUpdate).filter(([, , , connection]) => connection).map(([, field]) => field);
     const previous = { ...Object.fromEntries(connectionFields.map(field => [field, structuredClone(oai_settings[field])])), custom_provider_state: structuredClone(oai_settings.custom_provider_state) };
     const previousMainApi = main_api;
