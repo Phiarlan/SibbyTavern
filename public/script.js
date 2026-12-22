@@ -8268,9 +8268,9 @@ export async function getChat(loaderHandle = null) {
 
         const truncationLimit = Number(power_user.chat_truncation) || 0;
         const requestBody = {
-            ch_name: characters[this_chid].name,
-            file_name: characters[this_chid].chat,
-            avatar_url: characters[this_chid].avatar,
+            ch_name: characters[characterId].name,
+            file_name: chatName,
+            avatar_url: characters[characterId].avatar,
         };
         if (truncationLimit > 0) {
             requestBody.limit = truncationLimit;
