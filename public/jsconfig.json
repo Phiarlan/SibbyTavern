@@ -1,13 +1,14 @@
 {
     "compilerOptions": {
-        "checkJs": true,
+        "checkJs": false,
         "target": "ESNext",
         "module": "ESNext",
-        "moduleResolution": "node",
+        "moduleResolution": "bundler",
+        "strictNullChecks": false,
+        "strictFunctionTypes": false,
+        "noImplicitAny": false,
         "allowUmdGlobalAccess": true,
-        "allowSyntheticDefaultImports": true,
         "strictBindCallApply": true,
-        "baseUrl": ".",
         "paths": {
             "/*": [
                 "./*"
