@@ -4094,6 +4094,9 @@ class StreamingProcessor {
         if (!isAborted && power_user.auto_swipe && generatedTextFiltered(text)) {
             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
         }
+
+        restorePreviousSwipeIfEmpty(messageId, this.type, text);
+
         await saveChatConditional();
 
         playMessageSound();
@@ -5902,12 +5905,14 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             unblockGeneration(type);
             return getMessage;
         } else {
-            // Without streaming we'll be having a full message on continuation. Treat it as a last chunk.
+            // Without streaming we'll have a full message on continuation. Treat it as a last chunk.
             if (originalType !== 'continue') {
                 ({ type, getMessage } = await saveReply({ type, getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
             } else {
                 ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
             }
+
+            restorePreviousSwipeIfEmpty(chat.length - 1, type, getMessage);
 
             // This relies on `saveReply` having been called to add the message to the chat, so it must be last.
             parseAndSaveLogprobs(data, continue_mag);
@@ -6993,6 +6998,23 @@ async function processImageAttachment(message, { imageUrls }) {
         }
         saveImageToMessage({ image: url, inline: true }, message);
     }
+}
+
+/**
+ * A swipe generation that produced no visible text must not silently replace
+ * the previous variant as the active one. The empty slot is kept (its reasoning
+ * is preserved — swipe right to inspect it), but the prior variant stays active.
+ * @param {number} messageId
+ * @param {string} type Generation type
+ * @param {string} text Final message text
+ */
+function restorePreviousSwipeIfEmpty(messageId, type, text) {
+    if (type !== 'swipe' || String(text || '').trim() || chat[messageId]?.swipes?.length <= 1) return;
+    const previousSwipeId = chat[messageId].swipe_id - 1;
+    if (previousSwipeId < 0 || !String(chat[messageId].swipes[previousSwipeId] || '').trim()) return;
+    syncSwipeToMes(messageId, previousSwipeId, chat[messageId]);
+    updateSwipeCounter(messageId, { message: chat[messageId] });
+    toastr.info(t`Generation produced no text. The previous variant stays active.`);
 }
 
 /**
