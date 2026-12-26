@@ -2702,22 +2702,61 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
     });
 }
 
+/**
+ * Highlights a code block once, preserving the copy button (hljs.highlightElement
+ * overwrites innerHTML). Deferred work: called by the intersection observer,
+ * never on the render critical path.
+ * @param {HTMLElement} codeEl
+ */
+function highlightCodeBlock(codeEl) {
+    if (!codeEl || codeEl.dataset.stHighlighted) return;
+    // Defensive: collapsed blocks have no layout box and cannot intersect,
+    // but a direct caller must not highlight a hidden block either.
+    if (codeEl.closest('.st-codeblock[data-collapsed="true"]')) return;
+
+    const copyBtn = codeEl.querySelector(':scope > .code-copy');
+    if (copyBtn) copyBtn.remove();
+
+    hljs.highlightElement(codeEl);
+    codeEl.dataset.stHighlighted = '1';
+
+    if (copyBtn) codeEl.appendChild(copyBtn);
+}
+
+// Highlights code blocks just before they enter the viewport.
+const codeHighlightObserver = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        highlightCodeBlock(entry.target);
+    }
+}, {
+    root: chatElement[0],
+    rootMargin: '600px 0px',
+});
+
 export function addCopyToCodeBlocks(messageElement) {
-    const codeBlocks = $(messageElement).find('pre code');
-    for (let i = 0; i < codeBlocks.length; i++) {
-        hljs.highlightElement(codeBlocks.get(i));
+    const root = messageElement[0];
+    if (!root) return;
+    const codeBlocks = root.querySelectorAll('pre code');
+    if (!codeBlocks.length) return;
+
+    for (const codeEl of codeBlocks) {
         const copyButton = document.createElement('i');
         copyButton.classList.add('fa-solid', 'fa-copy', 'code-copy', 'interactable');
         copyButton.title = 'Copy code';
-        codeBlocks.get(i).appendChild(copyButton);
-        copyButton.addEventListener('click', function (e) {
-            e.stopPropagation();
-        });
-        copyButton.addEventListener('pointerup', async function () {
-            const text = codeBlocks.get(i).textContent;
-            await copyText(text);
+        codeEl.appendChild(copyButton);
+
+        copyButton.addEventListener('click', (e) => e.stopPropagation());
+        copyButton.addEventListener('pointerup', async () => {
+            await copyText(codeEl.textContent);
             toastr.info(t`Copied!`, '', { timeOut: 2000 });
         });
+
+        // Observe ALL blocks — collapsed included. That's the trick: the
+        // observer only fires when the block has a box AND is near the
+        // viewport, so expand-clicks and /codes-expand highlight for free.
+        codeHighlightObserver.observe(codeEl);
     }
 }
 
