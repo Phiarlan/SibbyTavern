@@ -2752,10 +2752,6 @@ export function addCopyToCodeBlocks(messageElement) {
             await copyText(codeEl.textContent);
             toastr.info(t`Copied!`, '', { timeOut: 2000 });
         });
-
-        // Observe ALL blocks — collapsed included. That's the trick: the
-        // observer only fires when the block has a box AND is near the
-        // viewport, so expand-clicks and /codes-expand highlight for free.
         codeHighlightObserver.observe(codeEl);
     }
 }
@@ -7053,9 +7049,6 @@ async function processImageAttachment(message, { imageUrls }) {
 }
 
 /**
- * A swipe generation that produced no visible text must not silently replace
- * the previous variant as the active one. The empty slot is kept (its reasoning
- * is preserved — swipe right to inspect it), but the prior variant stays active.
  * @param {number} messageId
  * @param {string} type Generation type
  * @param {string} text Final message text
