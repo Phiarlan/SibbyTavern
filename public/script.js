@@ -1642,6 +1642,9 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
 
     const t1 = performance.now();
 
+    // Per-chunk budget anchor: reset after each yield so every chunk gets a fresh budget.
+    let chunkStart = t1;
+
     // scroll-anchor compensation in the yield block reads the chat container's geometry directly.
     const chatNode = chatElement[0];
 
@@ -1663,7 +1666,7 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
             const messageElement = updateMessageElement(messages[offset], { messageId: i });
             batch.unshift(messageElement[0]);
 
-            if ((performance.now() - t1 > RENDER_TIME_BUDGET_MS || batch.length >= 100) && offset > 0) {
+            if ((performance.now() - chunkStart > RENDER_TIME_BUDGET_MS || batch.length >= 100) && offset > 0) {
                 const prevHeight = chatNode.scrollHeight;
                 const prevTop = chatNode.scrollTop;
                 chatElement.prepend(batch);
@@ -1677,6 +1680,7 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
                 }
                 batch = [];
                 await (globalThis.scheduler?.yield?.() ?? new Promise(resolve => requestAnimationFrame(() => resolve(void 0))));
+                chunkStart = performance.now();
             }
         }
 
@@ -2893,7 +2897,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     timerValue && messageElement.find('.mes_timer').attr('title', timerTitle).text(timerValue);
     bookmarkLink && updateBookmarkDisplay(messageElement);
 
-    if (mes.extra?.bias !== '') {
+    if (mes.extra?.bias) {
         const bias = messageFormatting(mes.extra?.bias, '', false, false, -1, {}, false);
         messageElement.find('.mes_bias').html(bias);
     }
