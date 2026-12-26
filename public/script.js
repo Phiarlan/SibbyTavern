@@ -3024,16 +3024,25 @@ export function scrollChatToBottom({ waitForFrame, respectUserPosition = false }
         }
 
         chatElement.scrollTop(position);
-        // measures the real average height of the bottom (on-screen) messages
-        const all = chatElement[0].querySelectorAll('.mes');
 
-        const sample = Math.min(10, all.length);
-        if (sample > 0) {
-            let total = 0;
-            for (let i = all.length - sample; i < all.length; i++) {
-                total += all[i].offsetHeight;
+        let lastMesEst = null; // hoist to module scope beside requestId
+        const chatNode = chatElement[0];
+        let el = chatNode.lastElementChild;
+        let total = 0;
+        let sample = 0;
+        while (el && sample < 10) {
+            if (el.classList.contains('mes')) {
+                total += el.offsetHeight;
+                sample++;
             }
-            document.documentElement.style.setProperty('--st-mes-est', `${Math.round(total / sample)}px`);
+            el = el.previousElementSibling;
+        }
+        if (sample > 0) {
+            const est = Math.max(32, Math.round(total / sample / 32) * 32);
+            if (est !== lastMesEst) {
+                lastMesEst = est;
+                chatNode.style.setProperty('--st-mes-est', `${est}px`);
+            }
         }
 
         requestId = null;
